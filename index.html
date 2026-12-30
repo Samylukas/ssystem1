@@ -5,7 +5,211 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>مجموعة الامبراطور - Systems C01</title>
     <link rel="stylesheet" href="style.css">
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js">
+    // =========================================================================
+    // 5. دوال الواتساب الموحدة (توحيد أرقام مصر +20 وفتح المحادثة)
+    // =========================================================================
+    function formatWhatsAppNumber(rawPhone) {
+        let p = (rawPhone || '').toString().replace(/\D/g, '');
+        if (!p) return '';
+        if (p.startsWith('00')) p = p.slice(2);
+        if (p.startsWith('0') && p.length === 11) p = '2' + p;
+        else if (!p.startsWith('20') && p.length === 10) p = '20' + p;
+        return p;
+    }
+
+    function openWhatsAppMessage(phone, messageText) {
+        const cleanPhone = formatWhatsAppNumber(phone);
+        const encoded = encodeURIComponent(messageText);
+        const url = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+        window.open(url, '_blank');
+    }
+
+    // =========================================================================
+    // 6. طلب النواقص / أمر الشراء (قسم الإكسسوار فقط)
+    // =========================================================================
+    function populateShortageSuppliers() {
+        const sel = document.getElementById('shortageSupplierFilter');
+        if (!sel) return;
+        const prev = sel.value;
+        const sSet = new Set();
+        suppliers.forEach(s => { if (s.name) sSet.add(s.name.trim()); });
+        products.forEach(p => { if (p.supplier && p.supplier.trim()) sSet.add(p.supplier.trim()); });
+        sel.innerHTML = '<option value="ALL">جميع الموردين</option>' + Array.from(sSet).map(n => `<option value="${n}">${n}</option>`).join('');
+        if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+        onShortageSupplierChange();
+    }
+
+    function onShortageSupplierChange() {
+        const sel = document.getElementById('shortageSupplierFilter');
+        const phoneInput = document.getElementById('shortageSupplierPhone');
+        if (!sel || !phoneInput) return;
+        if (sel.value !== 'ALL') {
+            const sup = idxSuppliersByName.get(sel.value.trim().toLowerCase());
+            if (sup && (sup.phone1 || sup.phone2)) phoneInput.value = sup.phone1 || sup.phone2;
+        }
+        renderShortagesTable();
+    }
+
+    function renderShortagesTable() {
+        const tbody = document.getElementById('shortagesTableBody');
+        if (!tbody) return;
+        const maxQty = parseInt(document.getElementById('shortageThreshold')?.value);
+        const threshold = isNaN(maxQty) ? 3 : maxQty;
+        const supFilter = (document.getElementById('shortageSupplierFilter')?.value || 'ALL').trim().toLowerCase();
+
+        const list = products.filter(p => {
+            if ((parseInt(p.q) || 0) > threshold) return false;
+            if (supFilter !== 'all' && (p.supplier || '').trim().toLowerCase() !== supFilter) return false;
+            return true;
+        });
+
+        if (list.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7">لا توجد نواقص مطابقة للحد المحدد</td></tr>';
+            updateShortageSummary();
+            return;
+        }
+
+        tbody.innerHTML = list.map((p, idx) => {
+            const suggested = Math.max(5, (threshold * 2) - (parseInt(p.q) || 0));
+            return `<tr>
+                <td class="no-pdf"><input type="checkbox" class="shortage-chk" checked data-name="${p.n.replace(/"/g, '&quot;')}" data-cat="${(p.category||'عام').replace(/"/g, '&quot;')}" data-sup="${(p.supplier||'-').replace(/"/g, '&quot;')}" data-cur="${p.q}" onchange="updateShortageSummary()"></td>
+                <td>${idx + 1}</td>
+                <td>${p.n}</td>
+                <td>${p.category || 'عام'}</td>
+                <td>${p.supplier || '-'}</td>
+                <td style="color:#dc2626; font-weight:800;">${p.q}</td>
+                <td><input type="number" class="shortage-req-qty" value="${suggested}" min="1" style="width:72px; padding:4px; text-align:center; border:1px solid #94a3b8; border-radius:6px; font-weight:700;" oninput="updateShortageSummary()"></td>
+            </tr>`;
+        }).join('');
+        updateShortageSummary();
+    }
+
+    function toggleAllShortages(checked) {
+        document.querySelectorAll('.shortage-chk').forEach(ch => ch.checked = checked);
+        updateShortageSummary();
+    }
+
+    function updateShortageSummary() {
+        let count = 0, totalReq = 0;
+        document.querySelectorAll('#shortagesTableBody tr').forEach(tr => {
+            const chk = tr.querySelector('.shortage-chk');
+            const qtyEl = tr.querySelector('.shortage-req-qty');
+            if (chk && chk.checked) {
+                count++;
+                totalReq += parseInt(qtyEl?.value) || 0;
+            }
+        });
+        const cEl = document.getElementById('shortageItemsCount');
+        const tEl = document.getElementById('shortageTotalReqQty');
+        if (cEl) cEl.textContent = count;
+        if (tEl) tEl.textContent = totalReq;
+    }
+
+    function sendShortagesWhatsApp() {
+        const items = [];
+        document.querySelectorAll('#shortagesTableBody tr').forEach(tr => {
+            const chk = tr.querySelector('.shortage-chk');
+            const qtyEl = tr.querySelector('.shortage-req-qty');
+            if (chk && chk.checked) {
+                items.push({ name: chk.dataset.name, qty: parseInt(qtyEl?.value) || 1, cur: chk.dataset.cur });
+            }
+        });
+        if (items.length === 0) return alert('⚠️ اختر صنفاً واحداً على الأقل لإرسال طلب النواقص!');
+        const supName = document.getElementById('shortageSupplierFilter')?.value || 'ALL';
+        const phone = document.getElementById('shortageSupplierPhone')?.value.trim() || '';
+        const dateStr = formatDateLocal(new Date());
+        let msg = `السلام عليكم${supName !== 'ALL' ? ' أستاذ/ ' + supName : ''} 👋\n`;
+        msg += `*طلب نواقص - الامبراطور لاكسسوار السيارات*\n`;
+        msg += `التاريخ: ${dateStr}\n`;
+        msg += `------------------------\n`;
+        items.forEach((it, i) => {
+            msg += `${i + 1}. ${it.name} — المطلوب: *${it.qty} قطعة*\n`;
+        });
+        msg += `------------------------\n`;
+        msg += `إجمالي الأصناف: ${items.length}\n`;
+        msg += `نرجو تأكيد التوفر والأسعار، ولكم جزيل الشكر! 🙏`;
+        openWhatsAppMessage(phone, msg);
+    }
+
+    function exportShortagesPDF() {
+        const el = document.getElementById('shortagesPdfArea');
+        if (!el) return;
+        el.classList.add('pdf-a4-compact');
+        const opt = {
+            margin: [8, 6, 8, 6],
+            filename: `AlEmbrator_Shortages_${new Date().toISOString().slice(0,10)}.pdf`,
+            image: { type: 'jpeg', quality: 0.96 },
+            html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+        };
+        html2pdf().set(opt).from(el).save().then(() => {
+            el.classList.remove('pdf-a4-compact');
+        });
+    }
+
+    // =========================================================================
+    // 7. إرسال التقارير نصاً عبر واتساب
+    // =========================================================================
+    function sendReportWhatsApp() {
+        const fD = document.getElementById('fromDate')?.value || '';
+        const tD = document.getElementById('toDate')?.value || '';
+        const branchTitle = currentBranch === 'services' ? 'الامبراطور لخدمات السيارات' : 'الامبراطور لاكسسوار السيارات';
+        const filtered = savedInvoices.filter(inv => {
+            const d = extractDateYYYYMMDD(inv.date);
+            if (fD && d < fD) return false;
+            if (tD && d > tD) return false;
+            return true;
+        });
+        let sell = 0, comm = 0, prof = 0;
+        filtered.forEach(inv => { sell += inv.totalEGP || 0; comm += inv.totalComm || 0; prof += inv.netProfit || 0; });
+        let exp = 0, rev = 0;
+        savedFinanceEntries.forEach(f => { if (f.type === 'Expense') exp += f.amount; else rev += f.amount; });
+
+        let msg = `📊 *تقرير ${branchTitle}*\n`;
+        msg += `الفترة: ${fD || 'البداية'} إلى ${tD || 'اليوم'}\n`;
+        msg += `عدد الفواتير: ${filtered.length}\n`;
+        msg += `------------------------\n`;
+        msg += `💰 إجمالي المبيعات: ${sell.toFixed(2)} ج.م\n`;
+        msg += `📦 إجمالي التكلفة: ${comm.toFixed(2)} ج.م\n`;
+        msg += `➕ إيرادات إضافية: ${rev.toFixed(2)} ج.م\n`;
+        msg += `➖ المصروفات: ${exp.toFixed(2)} ج.م\n`;
+        msg += `✅ صافي الأرباح: ${(prof + rev - exp).toFixed(2)} ج.م\n`;
+        msg += `------------------------\n`;
+        msg += `تم الإرسال بتاريخ: ${formatDateLocal(new Date())}`;
+
+        const targetPhone = prompt('أدخل رقم واتساب المستلم (أو اتركه فارغاً لاختيار جهة الاتصال من واتساب):', '');
+        if (targetPhone === null) return;
+        openWhatsAppMessage(targetPhone, msg);
+    }
+
+    // =========================================================================
+    // 8. إرسال رسالة تذكير واتساب للعميل لسداد المبلغ المستحق مع الشكر
+    // =========================================================================
+    function sendCreditWhatsApp(invId) {
+        const inv = idxInvoicesById.get(parseInt(invId));
+        if (!inv) return alert('⚠️ لم يتم العثور على الفاتورة!');
+        const paid = parseFloat(inv.paidAmount) || 0;
+        const due = Math.max(0, (parseFloat(inv.totalEGP) || 0) - paid);
+        let phone = (inv.customerPhone || '').trim();
+        if (!phone) {
+            phone = prompt(`أدخل رقم واتساب العميل (${inv.customerName || 'العميل'}):`, '');
+            if (!phone) return;
+        }
+        const branchTitle = currentBranch === 'services' ? 'الامبراطور لخدمات السيارات' : 'الامبراطور لاكسسوار السيارات';
+        let msg = `أهلاً بحضرتك يا أستاذ/ ${inv.customerName || 'عميلنا العزيز'} 🌸\n`;
+        msg += `نود تذكير سيادتكم بلطف بسداد المبلغ المستحق لحسابكم لدى *${branchTitle}*\n`;
+        msg += `📄 فاتورة رقم: #${inv.id}\n`;
+        msg += `📅 التاريخ: ${formatDateLocal(inv.date)}\n`;
+        msg += `💰 إجمالي الفاتورة: ${(parseFloat(inv.totalEGP) || 0).toFixed(2)} ج.م\n`;
+        if (paid > 0) msg += `✅ المسدد: ${paid.toFixed(2)} ج.م\n`;
+        msg += `⚠️ *المبلغ المتبقي المستحق: ${due.toFixed(2)} ج.م*\n\n`;
+        msg += `شاكرين لحضرتك جداً حسن التعامل والالتزام الدائم، ونتشرف بخدمتكم دائماً! 🙏`;
+        openWhatsAppMessage(phone, msg);
+    }
+
+</script>
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 </head>
@@ -108,13 +312,14 @@
 
     <div id="alertsContainer" class="alerts-bar acc-only">
         <div>🔔 ملخص النواقص: <span id="lowStockCountVal" style="color:#dc2626;">0 قطع ناقصة</span></div>
-        <button class="btn btn-purple supervisor-up" style="width:auto; margin:0; padding:4px 10px; font-size:0.75rem;" onclick="filterLowStock()">عرض النواقص 📦</button>
+        <button class="btn btn-purple supervisor-up" style="width:auto; margin:0; padding:4px 10px; font-size:0.75rem;" onclick="showTab('shortagesTab')">طلب النواقص 📋</button>
     </div>
 
     <div class="nav-tabs">
         <button class="tab-btn active" onclick="showTab('salesTab', event)">🛒 المبيعات والفواتير</button>
         <button class="tab-btn acc-only supervisor-up" onclick="showTab('stockTab', event)">📦 تفاصيل المخزون</button>
         <button class="tab-btn acc-only supervisor-up" onclick="showTab('addStockTab', event)">➕ إضافة أصناف</button>
+        <button class="tab-btn acc-only supervisor-up" onclick="showTab('shortagesTab', event)">📋 طلب النواقص</button>
         <button class="tab-btn srv-only supervisor-up" onclick="showTab('servicesTab', event)">🛠️ قائمة الخدمات والأسعار</button>
         <button class="tab-btn owner-only" onclick="showTab('creditTab', event)">📝 آجل العملاء</button>
         <button class="tab-btn acc-only owner-only" onclick="showTab('suppliersTab', event)">🚚 الموردين</button>
@@ -240,6 +445,56 @@
         </div>
     </div>
 
+    <!-- طلب النواقص (قسم الإكسسوار فقط) -->
+    <div id="shortagesTab" class="tab-content acc-only supervisor-up">
+        <div class="section-title">📋 إنشاء طلب نواقص / أمر شراء (إكسسوارات فقط)</div>
+        <div class="card" style="background:#eff6ff; border-color:#93c5fd;">
+            <div class="form-grid">
+                <div class="field-box">
+                    <label>الحد الأقصى للنواقص (الكمية ≤):</label>
+                    <input type="number" id="shortageThreshold" value="3" min="0" oninput="renderShortagesTable()">
+                </div>
+                <div class="field-box">
+                    <label>تصفية حسب المورد:</label>
+                    <select id="shortageSupplierFilter" onchange="onShortageSupplierChange()">
+                        <option value="ALL">جميع الموردين</option>
+                    </select>
+                </div>
+                <div class="field-box">
+                    <label>رقم واتساب المورد (لإرسال الطلب):</label>
+                    <input type="text" id="shortageSupplierPhone" placeholder="مثال: 01012345678">
+                </div>
+            </div>
+            <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
+                <button class="btn" style="flex:1; min-width:160px; margin-top:0; background:#16a34a;" onclick="sendShortagesWhatsApp()">إرسال الطلب واتساب 💬</button>
+                <button class="btn btn-purple" style="flex:1; min-width:160px; margin-top:0;" onclick="exportShortagesPDF()">تصدير طلب النواقص PDF 📄</button>
+                <button class="btn btn-blue" style="width:auto; margin-top:0;" onclick="renderShortagesTable()">تحديث القائمة 🔄</button>
+            </div>
+        </div>
+        <div id="shortagesPdfArea">
+            <div class="totals-box" style="margin-bottom:8px;">
+                <div class="totals-grid">
+                    <div class="total-item">عدد الأصناف الناقصة <span id="shortageItemsCount">0</span></div>
+                    <div class="total-item">إجمالي القطع المطلوبة <span id="shortageTotalReqQty">0</span></div>
+                </div>
+            </div>
+            <div class="table-responsive"><table>
+                <thead>
+                    <tr>
+                        <th class="no-pdf"><input type="checkbox" id="shortageSelectAll" checked onchange="toggleAllShortages(this.checked)"></th>
+                        <th>#</th>
+                        <th>اسم القطعة</th>
+                        <th>التصنيف</th>
+                        <th>المورد</th>
+                        <th>المتاح حالياً</th>
+                        <th>الكمية المطلوبة</th>
+                    </tr>
+                </thead>
+                <tbody id="shortagesTableBody"><tr><td colspan="7">لا توجد نواقص حالياً</td></tr></tbody>
+            </table></div>
+        </div>
+    </div>
+
     <!-- الخدمات -->
     <div id="servicesTab" class="tab-content srv-only supervisor-up">
         <div class="section-title" id="srvFormTitle">🛠️ إدارة قائمة الخدمات والأسعار (بدون باركود)</div>
@@ -309,7 +564,7 @@
     <!-- التقارير -->
     <div id="reportsTab" class="tab-content owner-only">
         <div class="section-title">📊 التقارير المالية والمبيعات</div>
-        <div class="card"><div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"><div>من: <input type="date" id="fromDate"></div><div>إلى: <input type="date" id="toDate"></div><button class="btn btn-blue" style="width:auto; margin:0;" onclick="generateReport()">عرض 📈</button><button class="btn btn-orange" style="width:auto; margin:0;" onclick="document.getElementById('fromDate').value='';document.getElementById('toDate').value='';generateReport()">الكل</button><button class="btn btn-purple" style="width:auto; margin:0;" onclick="exportReportPDF()">PDF 📄</button></div></div>
+        <div class="card"><div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"><div>من: <input type="date" id="fromDate"></div><div>إلى: <input type="date" id="toDate"></div><button class="btn btn-blue" style="width:auto; margin:0;" onclick="generateReport()">عرض 📈</button><button class="btn btn-orange" style="width:auto; margin:0;" onclick="document.getElementById('fromDate').value='';document.getElementById('toDate').value='';generateReport()">الكل</button><button class="btn btn-purple" style="width:auto; margin:0;" onclick="exportReportPDF()">PDF 📄</button><button class="btn" style="width:auto; margin:0; background:#16a34a;" onclick="sendReportWhatsApp()">إرسال التقرير واتساب 💬</button></div></div>
         <div id="pdfReportArea">
             <div class="totals-box"><div class="totals-grid"><div class="total-item">المبيعات <span id="repTotalSell">0.00 ج.م</span></div><div class="total-item">التكلفة <span id="repTotalComm">0.00 ج.م</span></div><div class="total-item">صافي الأرباح <span id="repNetProfit">0.00 ج.م</span></div></div></div>
             <div class="table-responsive" style="margin-top:10px;"><table>
@@ -679,6 +934,7 @@
         document.getElementById(tabId)?.classList.add('active');
         if (evt && evt.target) evt.target.classList.add('active');
         if (tabId === 'stockTab') renderStockTable();
+        if (tabId === 'shortagesTab') { populateShortageSuppliers(); renderShortagesTable(); }
         if (tabId === 'servicesTab') renderServicesTable();
         if (tabId === 'creditTab') renderCreditReport();
         if (tabId === 'financeTab') renderFinanceReport();
@@ -897,7 +1153,7 @@
     async function submitCreditPayment() { const c = document.getElementById('payCreditCustomerSelect').value, amt = parseFloat(document.getElementById('payCreditAmountInput').value)||0; if (amt<=0) return alert('أدخل مبلغاً صحيحاً!'); const btn = document.getElementById('btnPayCredit'); setBtnLoading(btn, true); await apiPost('payCredit', { customerName: c, amount: amt }); setBtnLoading(btn, false); document.getElementById('payCreditModal').style.display='none'; await fetchBranchData(); renderCreditReport(); }
     function renderCreditReport() {
         const q = (document.getElementById('creditSearchCustomer').value||'').toLowerCase(), tbody = document.getElementById('creditTableBody'); let total = 0;
-        const rows = savedInvoices.filter(i => i.paymentType==='credit' && (!q || (i.customerName||'').toLowerCase().includes(q))).map((inv, idx) => { const paid = inv.paidAmount||0, due = Math.max(0,(inv.totalEGP||0)-paid); total += due; return `<tr><td>${due>0?'🔴':'🟢'}</td><td>${idx+1}</td><td>${inv.customerName}</td><td>${inv.customerPhone}</td><td>#${inv.id}</td><td>${formatDateLocal(inv.date)}</td><td>${inv.totalEGP.toFixed(2)}</td><td>${paid.toFixed(2)}</td><td>${due.toFixed(2)}</td><td><div class="action-btn-group"><button class="btn btn-blue" onclick="loadInvoiceForEdit(${inv.id})">تعديل</button><button class="btn btn-red" onclick="deleteInvoice(${inv.id})">حذف</button></div></td></tr>`; });
+        const rows = savedInvoices.filter(i => i.paymentType==='credit' && (!q || (i.customerName||'').toLowerCase().includes(q))).map((inv, idx) => { const paid = inv.paidAmount||0, due = Math.max(0,(inv.totalEGP||0)-paid); total += due; return `<tr><td>${due>0?'🔴':'🟢'}</td><td>${idx+1}</td><td>${inv.customerName}</td><td>${inv.customerPhone}</td><td>#${inv.id}</td><td>${formatDateLocal(inv.date)}</td><td>${inv.totalEGP.toFixed(2)}</td><td>${paid.toFixed(2)}</td><td>${due.toFixed(2)}</td><td><div class="action-btn-group"><button class="btn" style="background:#16a34a;" onclick="sendCreditWhatsApp(${inv.id})">تذكير واتساب 💬</button><button class="btn btn-blue" onclick="loadInvoiceForEdit(${inv.id})">تعديل</button><button class="btn btn-red" onclick="deleteInvoice(${inv.id})">حذف</button></div></td></tr>`; });
         tbody.innerHTML = rows.join('') || '<tr><td colspan="10">لا توجد ديون</td></tr>'; document.getElementById('creditTotalAmountVal').textContent = total.toFixed(2) + ' ج.م';
     }
 
