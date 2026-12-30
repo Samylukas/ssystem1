@@ -26,10 +26,12 @@
         <div class="division-card acc" onclick="selectDivision('accessories')">
             <div class="division-icon">🚗</div>
             <h3>الامبراطور لاكسسوار السيارات</h3>
+            <p>مبيعات، مخزون، باركود، موردين، آجل عملاء، مصروفات وتقارير</p>
         </div>
         <div class="division-card srv" onclick="selectDivision('services')">
             <div class="division-icon">🛠️</div>
             <h3>الامبراطور لخدمات السيارات</h3>
+            <p>فواتير خدمات سريعة (خدمة وسعر بدون باركود)، آجل، مصروفات وتقارير</p>
         </div>
     </div>
 </div>
@@ -173,7 +175,7 @@
 
         <div id="productCard" class="card acc-only" style="display:none; margin-top:8px;">
             <h3 id="prodName" style="color:#1e3a8a; margin-bottom:6px;"></h3>
-            <div class="info-row"><div>المخزون: <span id="stockQty">0</span> قطعة</div><div>التجاري: <span id="commPrice">0</span> ج.م</div><div>البيع: <span id="sellPriceVal">0</span> ج.م</div></div>
+            <div class="info-row"><div>المخزون: <span id="stockQty">0</span> قطعة</div><span id="commPrice" style="display:none;">0</span><div>البيع: <span id="sellPriceVal">0</span> ج.م</div></div>
             <div class="form-grid">
                 <div class="field-box"><label>الكمية:</label><input type="number" id="sellQty" value="1" min="1" oninput="calculateItemTotal()"></div>
                 <div class="field-box"><label>سعر البيع:</label><input type="number" id="actualSellPrice" value="0" oninput="calculateItemTotal()"></div>
