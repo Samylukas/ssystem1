@@ -209,17 +209,52 @@
     <!-- المخزون -->
     <div id="stockTab" class="tab-content acc-only supervisor-up">
         <div class="section-title">📦 تفاصيل المخزون والباركود</div>
-        <input type="text" id="stockFilterInput" class="search-box" placeholder="بحث بالاسم أو الباركود أو التصنيف..." oninput="renderStockTable(this.value)">
+        <div style="display:flex; gap:6px; margin-bottom:6px;">
+            <input type="text" id="stockFilterInput" class="search-box" style="margin-bottom:0; flex:1;" placeholder="بحث بالاسم أو الباركود أو التصنيف..." oninput="renderStockTable(this.value)">
+            <button class="btn btn-purple" style="width:auto; margin-top:0; white-space:nowrap;" onclick="toggleCameraScanner('stockFilter')">📷 بحث بالباركود</button>
+        </div>
+        <div id="stockFilterScannerContainer" class="scanner-box" style="margin-bottom:8px;">
+            <div id="stockFilterCameraReader" class="camera-div"></div>
+            <button class="btn btn-red" style="margin:4px auto; width:90%; padding:5px;" onclick="stopCameraScanner('stockFilter')">إغلاق الكاميرا ❌</button>
+        </div>
         <div class="table-responsive"><table>
             <thead><tr><th>#</th><th>اسم القطعة</th><th>التصنيف</th><th>التكلفة</th><th>البيع</th><th>الكمية</th><th>شريك 1</th><th>شريك 2</th><th>الباركود</th><th>المورد</th><th>إجراء</th></tr></thead>
             <tbody id="stockTableBody"></tbody>
         </table></div>
     </div>
 
-    <!-- إضافة صنف -->
+    <!-- إضافة أصناف (مقسمة إلى جزئين: أصناف محفوظة فعلاً + أصناف جديدة / تعديل) -->
     <div id="addStockTab" class="tab-content acc-only supervisor-up">
-        <div class="section-title" id="addStockTitle">➕ إضافة / توريد قطعة غيار أو إكسسوار</div>
-        <div class="card" style="background:#eff6ff;">
+        <!-- الجزء الأول: توريد / إضافة كمية لصنف محفوظ فعلاً -->
+        <div class="section-title">📥 أولاً: توريد / إضافة كمية للأصناف المحفوظة فعلاً</div>
+        <div class="card" style="background:#f0fdf4; border-color:#86efac;">
+            <div class="form-grid">
+                <div class="field-box">
+                    <label>اختر الصنف المحفوظ أو ابحث / امسح الباركود:</label>
+                    <div style="display:flex; gap:6px;">
+                        <input type="text" id="restockProdSearch" list="allProductsDatalist" placeholder="اسم القطعة أو الباركود..." oninput="onRestockProductInput(this.value)" style="flex:1;">
+                        <button class="btn btn-purple" style="width:auto; margin-top:0; white-space:nowrap;" onclick="toggleCameraScanner('restock')">📷 كاميرا</button>
+                    </div>
+                </div>
+                <div class="field-box">
+                    <label>الكمية الحالية بالمخزن:</label>
+                    <input type="text" id="restockCurrentQty" readonly value="-" style="background:#e2e8f0; font-weight:800;">
+                </div>
+                <div class="field-box">
+                    <label>الكمية المضافة (الواردة):</label>
+                    <input type="number" id="restockAddQty" value="1" min="1">
+                </div>
+            </div>
+            <div id="restockScannerContainer" class="scanner-box" style="margin-top:8px;">
+                <div id="restockCameraReader" class="camera-div"></div>
+                <button class="btn btn-red" style="margin:4px auto; width:90%; padding:5px;" onclick="stopCameraScanner('restock')">إغلاق الكاميرا ❌</button>
+            </div>
+            <button class="btn" style="margin-top:10px; padding:11px; background:#16a34a;" onclick="submitRestockExisting(this)">إضافة الكمية للمخزون ➕</button>
+        </div>
+
+        <!-- الجزء الثاني: إضافة صنف جديد أو تعديل صنف موجود -->
+        <div class="section-title" id="addStockTitle" style="margin-top:16px;">🆕 ثانياً: إضافة صنف جديد للمخزون</div>
+        <div class="card" style="background:#eff6ff; border-color:#93c5fd;">
             <input type="hidden" id="editProdOldName">
             <div class="form-grid">
                 <div class="field-box"><label>اسم القطعة:</label><input type="text" id="newProdName" list="allProductsDatalist" oninput="autoFillProductFields(this.value)"><datalist id="allProductsDatalist"></datalist></div>
@@ -228,11 +263,21 @@
                 <div class="field-box"><label>الغرض:</label><input type="text" id="newProdPurpose"></div>
                 <div class="field-box"><label>السعر التجاري:</label><input type="number" id="newProdPrice"></div>
                 <div class="field-box"><label>سعر البيع:</label><input type="number" id="newProdSellPrice"></div>
-                <div class="field-box"><label id="qtyFieldLabel">الكمية المضافة:</label><input type="number" id="newProdQty" value="10"></div>
+                <div class="field-box"><label id="qtyFieldLabel">الكمية الافتتاحية:</label><input type="number" id="newProdQty" value="10"></div>
                 <div class="field-box"><label>شريك 1:</label><input type="text" id="newProdPartner1"></div>
                 <div class="field-box"><label>شريك 2:</label><input type="text" id="newProdPartner2"></div>
                 <div class="field-box"><label>المورد:</label><input type="text" id="newProdSupplier" list="suppliersList"><datalist id="suppliersList"></datalist></div>
-                <div class="field-box"><label>الباركود:</label><input type="text" id="newProdBarcode" placeholder="يولّد تلقائياً إذا ترك فارغاً"></div>
+                <div class="field-box">
+                    <label>الباركود:</label>
+                    <div style="display:flex; gap:6px;">
+                        <input type="text" id="newProdBarcode" placeholder="يولّد تلقائياً إذا ترك فارغاً" style="flex:1;">
+                        <button class="btn btn-purple" style="width:auto; margin-top:0; white-space:nowrap;" onclick="toggleCameraScanner('addNew')">📷 مسح</button>
+                    </div>
+                </div>
+            </div>
+            <div id="addNewScannerContainer" class="scanner-box" style="margin-top:8px;">
+                <div id="addNewCameraReader" class="camera-div"></div>
+                <button class="btn btn-red" style="margin:4px auto; width:90%; padding:5px;" onclick="stopCameraScanner('addNew')">إغلاق الكاميرا ❌</button>
             </div>
             <div style="display:flex; gap:8px; margin-top:10px;">
                 <button class="btn btn-purple" style="margin-top:0; padding:11px;" onclick="addNewProductToSystem(this)">حفظ الصنف 📦</button>
@@ -410,7 +455,7 @@
     const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzpa74oppoctXjeM3ermtuZ5vF8LKoSkvijmXcAjkq9NpI_eCgQ5WV3xfL0u8NEEUFzMA/exec";
 
     let currentBranch = null, currentUser = null, branchUsers = [], products = [], services = [], suppliers = [], invoiceItems = [], savedInvoices = [], savedFinanceEntries = [];
-    let invoiceCounter = 1001, activeInvoiceId = 1001, currentNavIndex = -1, selectedProd = null, editingFinanceId = null, scanners = { sales: null }, activeScannerKey = null;
+    let invoiceCounter = 1001, activeInvoiceId = 1001, currentNavIndex = -1, selectedProd = null, editingFinanceId = null, scanners = { sales: null, restock: null, addNew: null, stockFilter: null }, activeScannerKey = null;
 
     // =========================================================================
     // 1. نظام الفهرسة السريعة في الذاكرة (In-Memory Indexing - O(1) Lookup)
@@ -975,7 +1020,27 @@
         document.getElementById('finTotalExpensesVal').textContent = exp.toFixed(2)+' ج.م'; document.getElementById('finTotalRevenuesVal').textContent = rev.toFixed(2)+' ج.م'; document.getElementById('finNetBalanceVal').textContent = (rev-exp).toFixed(2)+' ج.م';
     }
 
-    async function deleteInvoice(id) { if (!confirm(`حذف الفاتورة #${id}؟`)) return; savedInvoices = savedInvoices.filter(i => i.id !== id); rebuildIndexes(); saveLocalCache(); generateReport(); renderCreditReport(); await apiPost('deleteInvoice', { id }); }
+    async function deleteInvoice(id) {
+        if (!confirm(`⚠️ هل أنت متأكد من حذف الفاتورة #${id}؟ سيتم إرجاع جميع الأصناف المباعة إلى المخزون تلقائياً.`)) return;
+        const inv = idxInvoicesById.get(parseInt(id));
+        if (inv && currentBranch === 'accessories' && Array.isArray(inv.items)) {
+            inv.items.forEach(it => {
+                const pIdx = idxProductsByName.get((it.name || '').trim().toLowerCase());
+                if (pIdx !== undefined && products[pIdx]) {
+                    products[pIdx].q = (parseInt(products[pIdx].q) || 0) + (parseInt(it.qty) || 0);
+                }
+            });
+        }
+        savedInvoices = savedInvoices.filter(i => i.id !== id);
+        rebuildIndexes();
+        saveLocalCache();
+        updateLowStockAlert();
+        renderStockTable();
+        generateReport();
+        renderCreditReport();
+        await apiPost('deleteInvoice', { id });
+        alert(`✅ تم حذف الفاتورة #${id} وإرجاع الكميات للمخزون بنجاح!`);
+    }
     function generateReport() {
         const fD = document.getElementById('fromDate').value, tD = document.getElementById('toDate').value;
         const branchTitle = currentBranch === 'services' ? 'الامبراطور لخدمات السيارات' : 'الامبراطور لاكسسوار السيارات';
@@ -1038,8 +1103,103 @@
     async function deleteUserItem(uName) { if (!confirm(`حذف (${uName})؟`)) return; await apiPost('deleteUser', { username: uName }); await fetchBranchData(); }
     function renderUsersTable() { const tbody = document.getElementById('usersListTableBody'); if (!tbody) return; tbody.innerHTML = branchUsers.map((u,i) => `<tr><td>${i+1}</td><td>${u.username}</td><td>${u.role==='Owner'?'مالك':u.role==='Supervisor'?'مشرف':'بائع'}</td><td><div class="action-btn-group"><button class="btn btn-blue" onclick="editUserItem('${u.username.replace(/'/g,"\\'")}')">تعديل</button><button class="btn btn-red" onclick="deleteUserItem('${u.username.replace(/'/g,"\\'")}')">حذف</button></div></td></tr>`).join(''); }
 
-    function toggleCameraScanner(key) { if (activeScannerKey===key) stopCameraScanner(key); else { document.getElementById(key+'ScannerContainer').style.display='block'; scanners[key]=new Html5Qrcode(key+'CameraReader'); scanners[key].start({facingMode:'environment'},{fps:12,qrbox:{width:220,height:140}},(t)=>{playBeepSound();document.getElementById('searchInput').value=t;searchItem();stopCameraScanner(key);},()=>{}).then(()=>activeScannerKey=key).catch(()=>stopCameraScanner(key)); } }
-    function stopCameraScanner(key) { if (scanners[key]&&activeScannerKey===key) scanners[key].stop().then(()=>{activeScannerKey=null;document.getElementById(key+'ScannerContainer').style.display='none';}).catch(()=>{}); else { const c=document.getElementById(key+'ScannerContainer'); if(c)c.style.display='none'; } }
+    function stopAllScanners() {
+        ['sales', 'restock', 'addNew', 'stockFilter'].forEach(k => stopCameraScanner(k));
+    }
+
+    function toggleCameraScanner(key) {
+        if (activeScannerKey === key) {
+            stopCameraScanner(key);
+            return;
+        }
+        stopAllScanners();
+        const container = document.getElementById(key + 'ScannerContainer');
+        if (!container) return;
+        container.style.display = 'block';
+        try {
+            scanners[key] = new Html5Qrcode(key + 'CameraReader');
+            scanners[key].start(
+                { facingMode: 'environment' },
+                { fps: 12, qrbox: { width: 220, height: 140 } },
+                (decodedText) => {
+                    playBeepSound();
+                    const txt = decodedText.trim();
+                    if (key === 'sales') {
+                        document.getElementById('searchInput').value = txt;
+                        searchItem();
+                    } else if (key === 'restock') {
+                        document.getElementById('restockProdSearch').value = txt;
+                        onRestockProductInput(txt);
+                    } else if (key === 'addNew') {
+                        document.getElementById('newProdBarcode').value = txt;
+                        alert('✅ تم التقاط الباركود بنجاح: ' + txt);
+                    } else if (key === 'stockFilter') {
+                        document.getElementById('stockFilterInput').value = txt;
+                        renderStockTable(txt);
+                    }
+                    stopCameraScanner(key);
+                },
+                () => {}
+            ).then(() => { activeScannerKey = key; })
+            .catch(err => { alert('⚠️ تعذر فتح الكاميرا: ' + err); stopCameraScanner(key); });
+        } catch (e) {
+            alert('⚠️ خطأ في الكاميرا: ' + e.message);
+            stopCameraScanner(key);
+        }
+    }
+
+    function stopCameraScanner(key) {
+        const c = document.getElementById(key + 'ScannerContainer');
+        if (scanners[key] && activeScannerKey === key) {
+            scanners[key].stop().then(() => {
+                activeScannerKey = null;
+                if (c) c.style.display = 'none';
+            }).catch(() => {
+                activeScannerKey = null;
+                if (c) c.style.display = 'none';
+            });
+        } else {
+            if (c) c.style.display = 'none';
+        }
+    }
+
+    // دوال الجزء الأول في إضافة أصناف (توريد / إضافة كمية لصنف محفوظ فعلاً)
+    function onRestockProductInput(val) {
+        const q = (val || '').trim().toLowerCase();
+        const qtyEl = document.getElementById('restockCurrentQty');
+        if (!q) { if (qtyEl) qtyEl.value = '-'; return; }
+        let idx = idxProductsByBarcode.has(q) ? idxProductsByBarcode.get(q) : idxProductsByName.get(q);
+        if (idx !== undefined && products[idx]) {
+            if (qtyEl) qtyEl.value = `${products[idx].q} قطعة (${products[idx].n})`;
+        } else {
+            if (qtyEl) qtyEl.value = 'غير موجود';
+        }
+    }
+
+    async function submitRestockExisting(btn) {
+        const q = (document.getElementById('restockProdSearch').value || '').trim().toLowerCase();
+        const addQty = parseInt(document.getElementById('restockAddQty').value) || 0;
+        if (!q) return alert('⚠️ اختر الصنف المحفوظ أو امسح الباركود أولاً!');
+        if (addQty <= 0) return alert('⚠️ أدخل كمية مضافة صحيحة!');
+        let idx = idxProductsByBarcode.has(q) ? idxProductsByBarcode.get(q) : idxProductsByName.get(q);
+        if (idx === undefined || !products[idx]) {
+            return alert('⚠️ هذا الصنف غير محفوظ مسبقاً، يمكنك إضافته من القسم الثاني (إضافة صنف جديد).');
+        }
+        const prod = products[idx];
+        prod.q = (parseInt(prod.q) || 0) + addQty;
+        rebuildIndexes();
+        saveLocalCache();
+        setBtnLoading(btn, true, 'جاري التحديث...');
+        const res = await apiPost('updateSingleProduct', prod);
+        setBtnLoading(btn, false);
+        updateLowStockAlert();
+        renderStockTable();
+        document.getElementById('restockProdSearch').value = '';
+        document.getElementById('restockCurrentQty').value = '-';
+        document.getElementById('restockAddQty').value = '1';
+        if (res.offline) alert(`📥 تم إضافة (${addQty}) إلى (${prod.n}) محلياً — الإجمالي الآن: ${prod.q} قطعة`);
+        else alert(`✅ تم توريد (${addQty}) قطعة إلى (${prod.n}) — المخزون الجديد: ${prod.q} قطعة`);
+    }
 
     const DirectBLEPrinter = {
         device: null, characteristic: null,
