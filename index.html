@@ -5,211 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>مجموعة الامبراطور - Systems C01</title>
     <link rel="stylesheet" href="style.css">
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js">
-    // =========================================================================
-    // 5. دوال الواتساب الموحدة (توحيد أرقام مصر +20 وفتح المحادثة)
-    // =========================================================================
-    function formatWhatsAppNumber(rawPhone) {
-        let p = (rawPhone || '').toString().replace(/\D/g, '');
-        if (!p) return '';
-        if (p.startsWith('00')) p = p.slice(2);
-        if (p.startsWith('0') && p.length === 11) p = '2' + p;
-        else if (!p.startsWith('20') && p.length === 10) p = '20' + p;
-        return p;
-    }
-
-    function openWhatsAppMessage(phone, messageText) {
-        const cleanPhone = formatWhatsAppNumber(phone);
-        const encoded = encodeURIComponent(messageText);
-        const url = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
-        window.open(url, '_blank');
-    }
-
-    // =========================================================================
-    // 6. طلب النواقص / أمر الشراء (قسم الإكسسوار فقط)
-    // =========================================================================
-    function populateShortageSuppliers() {
-        const sel = document.getElementById('shortageSupplierFilter');
-        if (!sel) return;
-        const prev = sel.value;
-        const sSet = new Set();
-        suppliers.forEach(s => { if (s.name) sSet.add(s.name.trim()); });
-        products.forEach(p => { if (p.supplier && p.supplier.trim()) sSet.add(p.supplier.trim()); });
-        sel.innerHTML = '<option value="ALL">جميع الموردين</option>' + Array.from(sSet).map(n => `<option value="${n}">${n}</option>`).join('');
-        if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
-        onShortageSupplierChange();
-    }
-
-    function onShortageSupplierChange() {
-        const sel = document.getElementById('shortageSupplierFilter');
-        const phoneInput = document.getElementById('shortageSupplierPhone');
-        if (!sel || !phoneInput) return;
-        if (sel.value !== 'ALL') {
-            const sup = idxSuppliersByName.get(sel.value.trim().toLowerCase());
-            if (sup && (sup.phone1 || sup.phone2)) phoneInput.value = sup.phone1 || sup.phone2;
-        }
-        renderShortagesTable();
-    }
-
-    function renderShortagesTable() {
-        const tbody = document.getElementById('shortagesTableBody');
-        if (!tbody) return;
-        const maxQty = parseInt(document.getElementById('shortageThreshold')?.value);
-        const threshold = isNaN(maxQty) ? 3 : maxQty;
-        const supFilter = (document.getElementById('shortageSupplierFilter')?.value || 'ALL').trim().toLowerCase();
-
-        const list = products.filter(p => {
-            if ((parseInt(p.q) || 0) > threshold) return false;
-            if (supFilter !== 'all' && (p.supplier || '').trim().toLowerCase() !== supFilter) return false;
-            return true;
-        });
-
-        if (list.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7">لا توجد نواقص مطابقة للحد المحدد</td></tr>';
-            updateShortageSummary();
-            return;
-        }
-
-        tbody.innerHTML = list.map((p, idx) => {
-            const suggested = Math.max(5, (threshold * 2) - (parseInt(p.q) || 0));
-            return `<tr>
-                <td class="no-pdf"><input type="checkbox" class="shortage-chk" checked data-name="${p.n.replace(/"/g, '&quot;')}" data-cat="${(p.category||'عام').replace(/"/g, '&quot;')}" data-sup="${(p.supplier||'-').replace(/"/g, '&quot;')}" data-cur="${p.q}" onchange="updateShortageSummary()"></td>
-                <td>${idx + 1}</td>
-                <td>${p.n}</td>
-                <td>${p.category || 'عام'}</td>
-                <td>${p.supplier || '-'}</td>
-                <td style="color:#dc2626; font-weight:800;">${p.q}</td>
-                <td><input type="number" class="shortage-req-qty" value="${suggested}" min="1" style="width:72px; padding:4px; text-align:center; border:1px solid #94a3b8; border-radius:6px; font-weight:700;" oninput="updateShortageSummary()"></td>
-            </tr>`;
-        }).join('');
-        updateShortageSummary();
-    }
-
-    function toggleAllShortages(checked) {
-        document.querySelectorAll('.shortage-chk').forEach(ch => ch.checked = checked);
-        updateShortageSummary();
-    }
-
-    function updateShortageSummary() {
-        let count = 0, totalReq = 0;
-        document.querySelectorAll('#shortagesTableBody tr').forEach(tr => {
-            const chk = tr.querySelector('.shortage-chk');
-            const qtyEl = tr.querySelector('.shortage-req-qty');
-            if (chk && chk.checked) {
-                count++;
-                totalReq += parseInt(qtyEl?.value) || 0;
-            }
-        });
-        const cEl = document.getElementById('shortageItemsCount');
-        const tEl = document.getElementById('shortageTotalReqQty');
-        if (cEl) cEl.textContent = count;
-        if (tEl) tEl.textContent = totalReq;
-    }
-
-    function sendShortagesWhatsApp() {
-        const items = [];
-        document.querySelectorAll('#shortagesTableBody tr').forEach(tr => {
-            const chk = tr.querySelector('.shortage-chk');
-            const qtyEl = tr.querySelector('.shortage-req-qty');
-            if (chk && chk.checked) {
-                items.push({ name: chk.dataset.name, qty: parseInt(qtyEl?.value) || 1, cur: chk.dataset.cur });
-            }
-        });
-        if (items.length === 0) return alert('⚠️ اختر صنفاً واحداً على الأقل لإرسال طلب النواقص!');
-        const supName = document.getElementById('shortageSupplierFilter')?.value || 'ALL';
-        const phone = document.getElementById('shortageSupplierPhone')?.value.trim() || '';
-        const dateStr = formatDateLocal(new Date());
-        let msg = `السلام عليكم${supName !== 'ALL' ? ' أستاذ/ ' + supName : ''} 👋\n`;
-        msg += `*طلب نواقص - الامبراطور لاكسسوار السيارات*\n`;
-        msg += `التاريخ: ${dateStr}\n`;
-        msg += `------------------------\n`;
-        items.forEach((it, i) => {
-            msg += `${i + 1}. ${it.name} — المطلوب: *${it.qty} قطعة*\n`;
-        });
-        msg += `------------------------\n`;
-        msg += `إجمالي الأصناف: ${items.length}\n`;
-        msg += `نرجو تأكيد التوفر والأسعار، ولكم جزيل الشكر! 🙏`;
-        openWhatsAppMessage(phone, msg);
-    }
-
-    function exportShortagesPDF() {
-        const el = document.getElementById('shortagesPdfArea');
-        if (!el) return;
-        el.classList.add('pdf-a4-compact');
-        const opt = {
-            margin: [8, 6, 8, 6],
-            filename: `AlEmbrator_Shortages_${new Date().toISOString().slice(0,10)}.pdf`,
-            image: { type: 'jpeg', quality: 0.96 },
-            html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-            pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
-        };
-        html2pdf().set(opt).from(el).save().then(() => {
-            el.classList.remove('pdf-a4-compact');
-        });
-    }
-
-    // =========================================================================
-    // 7. إرسال التقارير نصاً عبر واتساب
-    // =========================================================================
-    function sendReportWhatsApp() {
-        const fD = document.getElementById('fromDate')?.value || '';
-        const tD = document.getElementById('toDate')?.value || '';
-        const branchTitle = currentBranch === 'services' ? 'الامبراطور لخدمات السيارات' : 'الامبراطور لاكسسوار السيارات';
-        const filtered = savedInvoices.filter(inv => {
-            const d = extractDateYYYYMMDD(inv.date);
-            if (fD && d < fD) return false;
-            if (tD && d > tD) return false;
-            return true;
-        });
-        let sell = 0, comm = 0, prof = 0;
-        filtered.forEach(inv => { sell += inv.totalEGP || 0; comm += inv.totalComm || 0; prof += inv.netProfit || 0; });
-        let exp = 0, rev = 0;
-        savedFinanceEntries.forEach(f => { if (f.type === 'Expense') exp += f.amount; else rev += f.amount; });
-
-        let msg = `📊 *تقرير ${branchTitle}*\n`;
-        msg += `الفترة: ${fD || 'البداية'} إلى ${tD || 'اليوم'}\n`;
-        msg += `عدد الفواتير: ${filtered.length}\n`;
-        msg += `------------------------\n`;
-        msg += `💰 إجمالي المبيعات: ${sell.toFixed(2)} ج.م\n`;
-        msg += `📦 إجمالي التكلفة: ${comm.toFixed(2)} ج.م\n`;
-        msg += `➕ إيرادات إضافية: ${rev.toFixed(2)} ج.م\n`;
-        msg += `➖ المصروفات: ${exp.toFixed(2)} ج.م\n`;
-        msg += `✅ صافي الأرباح: ${(prof + rev - exp).toFixed(2)} ج.م\n`;
-        msg += `------------------------\n`;
-        msg += `تم الإرسال بتاريخ: ${formatDateLocal(new Date())}`;
-
-        const targetPhone = prompt('أدخل رقم واتساب المستلم (أو اتركه فارغاً لاختيار جهة الاتصال من واتساب):', '');
-        if (targetPhone === null) return;
-        openWhatsAppMessage(targetPhone, msg);
-    }
-
-    // =========================================================================
-    // 8. إرسال رسالة تذكير واتساب للعميل لسداد المبلغ المستحق مع الشكر
-    // =========================================================================
-    function sendCreditWhatsApp(invId) {
-        const inv = idxInvoicesById.get(parseInt(invId));
-        if (!inv) return alert('⚠️ لم يتم العثور على الفاتورة!');
-        const paid = parseFloat(inv.paidAmount) || 0;
-        const due = Math.max(0, (parseFloat(inv.totalEGP) || 0) - paid);
-        let phone = (inv.customerPhone || '').trim();
-        if (!phone) {
-            phone = prompt(`أدخل رقم واتساب العميل (${inv.customerName || 'العميل'}):`, '');
-            if (!phone) return;
-        }
-        const branchTitle = currentBranch === 'services' ? 'الامبراطور لخدمات السيارات' : 'الامبراطور لاكسسوار السيارات';
-        let msg = `أهلاً بحضرتك يا أستاذ/ ${inv.customerName || 'عميلنا العزيز'} 🌸\n`;
-        msg += `نود تذكير سيادتكم بلطف بسداد المبلغ المستحق لحسابكم لدى *${branchTitle}*\n`;
-        msg += `📄 فاتورة رقم: #${inv.id}\n`;
-        msg += `📅 التاريخ: ${formatDateLocal(inv.date)}\n`;
-        msg += `💰 إجمالي الفاتورة: ${(parseFloat(inv.totalEGP) || 0).toFixed(2)} ج.م\n`;
-        if (paid > 0) msg += `✅ المسدد: ${paid.toFixed(2)} ج.م\n`;
-        msg += `⚠️ *المبلغ المتبقي المستحق: ${due.toFixed(2)} ج.م*\n\n`;
-        msg += `شاكرين لحضرتك جداً حسن التعامل والالتزام الدائم، ونتشرف بخدمتكم دائماً! 🙏`;
-        openWhatsAppMessage(phone, msg);
-    }
-
-</script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 </head>
@@ -566,11 +362,23 @@
         <div class="section-title">📊 التقارير المالية والمبيعات</div>
         <div class="card"><div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"><div>من: <input type="date" id="fromDate"></div><div>إلى: <input type="date" id="toDate"></div><button class="btn btn-blue" style="width:auto; margin:0;" onclick="generateReport()">عرض 📈</button><button class="btn btn-orange" style="width:auto; margin:0;" onclick="document.getElementById('fromDate').value='';document.getElementById('toDate').value='';generateReport()">الكل</button><button class="btn btn-purple" style="width:auto; margin:0;" onclick="exportReportPDF()">PDF 📄</button><button class="btn" style="width:auto; margin:0; background:#16a34a;" onclick="sendReportWhatsApp()">إرسال التقرير واتساب 💬</button></div></div>
         <div id="pdfReportArea">
-            <div class="totals-box"><div class="totals-grid"><div class="total-item">المبيعات <span id="repTotalSell">0.00 ج.م</span></div><div class="total-item">التكلفة <span id="repTotalComm">0.00 ج.م</span></div><div class="total-item">صافي الأرباح <span id="repNetProfit">0.00 ج.م</span></div></div></div>
-            <div class="table-responsive" style="margin-top:10px;"><table>
+            <div id="reportHeaderBox" style="text-align:center; padding:10px; margin-bottom:10px; background:#eff6ff; border:1.5px solid #93c5fd; border-radius:10px;">
+                <h2 id="reportMainTitle" style="color:#1e3a8a; font-size:1.15rem; margin-bottom:4px;">📊 تقرير المبيعات والأرباح</h2>
+                <div id="reportPeriodLabel" style="font-size:0.88rem; font-weight:700; color:#334155;">الفترة: من البداية إلى اليوم</div>
+            </div>
+            <div class="table-responsive" style="margin-top:8px;"><table>
                 <thead><tr><th>#</th><th>الفاتورة</th><th>الدفع/العميل</th><th>التاريخ</th><th>البنود</th><th>التكلفة</th><th>البيع</th><th>الربح</th><th class="no-pdf">إجراء</th></tr></thead>
                 <tbody id="savedInvoicesBody"></tbody>
             </table></div>
+            <div class="totals-box" style="margin-top:12px;">
+                <div class="totals-grid">
+                    <div class="total-item">إجمالي النقدي (كاش) <span id="repTotalCash" style="color:#16a34a;">0.00 ج.م</span></div>
+                    <div class="total-item">إجمالي الآجل <span id="repTotalCredit" style="color:#ea580c;">0.00 ج.م</span></div>
+                    <div class="total-item">إجمالي المبيعات <span id="repTotalSell" style="color:#1e3a8a;">0.00 ج.م</span></div>
+                    <div class="total-item">إجمالي التكلفة <span id="repTotalComm">0.00 ج.م</span></div>
+                    <div class="total-item">صافي الأرباح <span id="repNetProfit" style="color:#7c3aed;">0.00 ج.م</span></div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -1169,11 +977,39 @@
 
     async function deleteInvoice(id) { if (!confirm(`حذف الفاتورة #${id}؟`)) return; savedInvoices = savedInvoices.filter(i => i.id !== id); rebuildIndexes(); saveLocalCache(); generateReport(); renderCreditReport(); await apiPost('deleteInvoice', { id }); }
     function generateReport() {
-        const fD = document.getElementById('fromDate').value, tD = document.getElementById('toDate').value; let sell = 0, comm = 0, prof = 0;
-        const rows = savedInvoices.filter(inv => { const d = extractDateYYYYMMDD(inv.date); if (fD && d < fD) return false; if (tD && d > tD) return false; return true; }).map((inv, idx) => { sell+=inv.totalEGP||0; comm+=inv.totalComm||0; prof+=inv.netProfit||0; return `<tr><td>${idx+1}</td><td>#${inv.id}</td><td>${inv.paymentType==='credit'?'آجل: '+inv.customerName:'نقدي'}</td><td>${formatDateLocal(inv.date)}</td><td style="text-align:right;">${inv.itemsText}</td><td>${(inv.totalComm||0).toFixed(2)}</td><td>${(inv.totalEGP||0).toFixed(2)}</td><td>${(inv.netProfit||0).toFixed(2)}</td><td class="no-pdf"><div class="action-btn-group"><button class="btn btn-purple" onclick="printSingleReceipt(${inv.id})">طباعة</button><button class="btn btn-blue" onclick="loadInvoiceForEdit(${inv.id})">تعديل</button><button class="btn btn-red" onclick="deleteInvoice(${inv.id})">حذف</button></div></td></tr>`; });
+        const fD = document.getElementById('fromDate').value, tD = document.getElementById('toDate').value;
+        const branchTitle = currentBranch === 'services' ? 'الامبراطور لخدمات السيارات' : 'الامبراطور لاكسسوار السيارات';
+        const titleEl = document.getElementById('reportMainTitle');
+        const periodEl = document.getElementById('reportPeriodLabel');
+        if (titleEl) titleEl.textContent = `📊 تقرير مبيعات وأرباح — ${branchTitle}`;
+        if (periodEl) {
+            const fTxt = fD ? fD.split('-').reverse().join('/') : 'البداية';
+            const tTxt = tD ? tD.split('-').reverse().join('/') : 'اليوم';
+            periodEl.textContent = `الفترة: من (${fTxt}) إلى (${tTxt})`;
+        }
+
+        let sell = 0, comm = 0, prof = 0, totalCash = 0, totalCredit = 0;
+        const rows = savedInvoices.filter(inv => {
+            const d = extractDateYYYYMMDD(inv.date);
+            if (fD && d < fD) return false;
+            if (tD && d > tD) return false;
+            return true;
+        }).map((inv, idx) => {
+            const s = inv.totalEGP || 0, c = inv.totalComm || 0, p = inv.netProfit || 0;
+            sell += s; comm += c; prof += p;
+            if (inv.paymentType === 'credit') totalCredit += s;
+            else totalCash += s;
+            return `<tr><td>${idx+1}</td><td>#${inv.id}</td><td>${inv.paymentType==='credit'?'آجل: '+(inv.customerName||'عميل'):'نقدي'}</td><td>${formatDateLocal(inv.date)}</td><td style="text-align:right;">${inv.itemsText}</td><td>${c.toFixed(2)}</td><td>${s.toFixed(2)}</td><td>${p.toFixed(2)}</td><td class="no-pdf"><div class="action-btn-group"><button class="btn btn-purple" onclick="printSingleReceipt(${inv.id})">طباعة</button><button class="btn btn-blue" onclick="loadInvoiceForEdit(${inv.id})">تعديل</button><button class="btn btn-red" onclick="deleteInvoice(${inv.id})">حذف</button></div></td></tr>`;
+        });
         document.getElementById('savedInvoicesBody').innerHTML = rows.join('') || '<tr><td colspan="9">لا توجد فواتير</td></tr>';
         let exp = 0, rev = 0; savedFinanceEntries.forEach(f => { if (f.type==='Expense') exp+=f.amount; else rev+=f.amount; });
-        document.getElementById('repTotalSell').textContent = sell.toFixed(2)+' ج.م'; document.getElementById('repTotalComm').textContent = comm.toFixed(2)+' ج.م'; document.getElementById('repNetProfit').textContent = (prof+rev-exp).toFixed(2)+' ج.م';
+        const cashEl = document.getElementById('repTotalCash');
+        const credEl = document.getElementById('repTotalCredit');
+        if (cashEl) cashEl.textContent = totalCash.toFixed(2) + ' ج.م';
+        if (credEl) credEl.textContent = totalCredit.toFixed(2) + ' ج.م';
+        document.getElementById('repTotalSell').textContent = sell.toFixed(2) + ' ج.م';
+        document.getElementById('repTotalComm').textContent = comm.toFixed(2) + ' ج.م';
+        document.getElementById('repNetProfit').textContent = (prof + rev - exp).toFixed(2) + ' ج.م';
     }
 
     // =========================================================================
@@ -1215,6 +1051,210 @@
         let txt = `================================\n   ${currentBranch==='services'?'Al-Embrator Services':'Al-Embrator Accessories'}\n================================\nInvoice: #${inv.id}\nDate: ${formatDateLocal(inv.date)}\n--------------------------------\n`;
         (inv.items||[]).forEach(i => { txt += `${i.name}\n  ${i.qty} x ${i.sellUnitPrice} = ${i.sellTotal} EGP\n`; });
         txt += `--------------------------------\nTotal: ${inv.totalEGP} EGP\n================================\n\n\n`; DirectBLEPrinter.send(txt);
+    }
+
+
+// =========================================================================
+    // 5. دوال الواتساب الموحدة (توحيد أرقام مصر +20 وفتح المحادثة)
+    // =========================================================================
+    function formatWhatsAppNumber(rawPhone) {
+        let p = (rawPhone || '').toString().replace(/\D/g, '');
+        if (!p) return '';
+        if (p.startsWith('00')) p = p.slice(2);
+        if (p.startsWith('0') && p.length === 11) p = '2' + p;
+        else if (!p.startsWith('20') && p.length === 10) p = '20' + p;
+        return p;
+    }
+
+    function openWhatsAppMessage(phone, messageText) {
+        const cleanPhone = formatWhatsAppNumber(phone);
+        const encoded = encodeURIComponent(messageText);
+        const url = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+        window.open(url, '_blank');
+    }
+
+    // =========================================================================
+    // 6. طلب النواقص / أمر الشراء (قسم الإكسسوار فقط)
+    // =========================================================================
+    function populateShortageSuppliers() {
+        const sel = document.getElementById('shortageSupplierFilter');
+        if (!sel) return;
+        const prev = sel.value;
+        const sSet = new Set();
+        suppliers.forEach(s => { if (s.name) sSet.add(s.name.trim()); });
+        products.forEach(p => { if (p.supplier && p.supplier.trim()) sSet.add(p.supplier.trim()); });
+        sel.innerHTML = '<option value="ALL">جميع الموردين</option>' + Array.from(sSet).map(n => `<option value="${n}">${n}</option>`).join('');
+        if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+        onShortageSupplierChange();
+    }
+
+    function onShortageSupplierChange() {
+        const sel = document.getElementById('shortageSupplierFilter');
+        const phoneInput = document.getElementById('shortageSupplierPhone');
+        if (!sel || !phoneInput) return;
+        if (sel.value !== 'ALL') {
+            const sup = idxSuppliersByName.get(sel.value.trim().toLowerCase());
+            if (sup && (sup.phone1 || sup.phone2)) phoneInput.value = sup.phone1 || sup.phone2;
+        }
+        renderShortagesTable();
+    }
+
+    function renderShortagesTable() {
+        const tbody = document.getElementById('shortagesTableBody');
+        if (!tbody) return;
+        const maxQty = parseInt(document.getElementById('shortageThreshold')?.value);
+        const threshold = isNaN(maxQty) ? 3 : maxQty;
+        const supFilter = (document.getElementById('shortageSupplierFilter')?.value || 'ALL').trim().toLowerCase();
+
+        const list = products.filter(p => {
+            if ((parseInt(p.q) || 0) > threshold) return false;
+            if (supFilter !== 'all' && (p.supplier || '').trim().toLowerCase() !== supFilter) return false;
+            return true;
+        });
+
+        if (list.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7">لا توجد نواقص مطابقة للحد المحدد</td></tr>';
+            updateShortageSummary();
+            return;
+        }
+
+        tbody.innerHTML = list.map((p, idx) => {
+            const suggested = Math.max(5, (threshold * 2) - (parseInt(p.q) || 0));
+            return `<tr>
+                <td class="no-pdf"><input type="checkbox" class="shortage-chk" checked data-name="${p.n.replace(/"/g, '&quot;')}" data-cat="${(p.category||'عام').replace(/"/g, '&quot;')}" data-sup="${(p.supplier||'-').replace(/"/g, '&quot;')}" data-cur="${p.q}" onchange="updateShortageSummary()"></td>
+                <td>${idx + 1}</td>
+                <td>${p.n}</td>
+                <td>${p.category || 'عام'}</td>
+                <td>${p.supplier || '-'}</td>
+                <td style="color:#dc2626; font-weight:800;">${p.q}</td>
+                <td><input type="number" class="shortage-req-qty" value="${suggested}" min="1" style="width:72px; padding:4px; text-align:center; border:1px solid #94a3b8; border-radius:6px; font-weight:700;" oninput="updateShortageSummary()"></td>
+            </tr>`;
+        }).join('');
+        updateShortageSummary();
+    }
+
+    function toggleAllShortages(checked) {
+        document.querySelectorAll('.shortage-chk').forEach(ch => ch.checked = checked);
+        updateShortageSummary();
+    }
+
+    function updateShortageSummary() {
+        let count = 0, totalReq = 0;
+        document.querySelectorAll('#shortagesTableBody tr').forEach(tr => {
+            const chk = tr.querySelector('.shortage-chk');
+            const qtyEl = tr.querySelector('.shortage-req-qty');
+            if (chk && chk.checked) {
+                count++;
+                totalReq += parseInt(qtyEl?.value) || 0;
+            }
+        });
+        const cEl = document.getElementById('shortageItemsCount');
+        const tEl = document.getElementById('shortageTotalReqQty');
+        if (cEl) cEl.textContent = count;
+        if (tEl) tEl.textContent = totalReq;
+    }
+
+    function sendShortagesWhatsApp() {
+        const items = [];
+        document.querySelectorAll('#shortagesTableBody tr').forEach(tr => {
+            const chk = tr.querySelector('.shortage-chk');
+            const qtyEl = tr.querySelector('.shortage-req-qty');
+            if (chk && chk.checked) {
+                items.push({ name: chk.dataset.name, qty: parseInt(qtyEl?.value) || 1, cur: chk.dataset.cur });
+            }
+        });
+        if (items.length === 0) return alert('⚠️ اختر صنفاً واحداً على الأقل لإرسال طلب النواقص!');
+        const supName = document.getElementById('shortageSupplierFilter')?.value || 'ALL';
+        const phone = document.getElementById('shortageSupplierPhone')?.value.trim() || '';
+        const dateStr = formatDateLocal(new Date());
+        let msg = `السلام عليكم${supName !== 'ALL' ? ' أستاذ/ ' + supName : ''} 👋\n`;
+        msg += `*طلب نواقص - الامبراطور لاكسسوار السيارات*\n`;
+        msg += `التاريخ: ${dateStr}\n`;
+        msg += `------------------------\n`;
+        items.forEach((it, i) => {
+            msg += `${i + 1}. ${it.name} — المطلوب: *${it.qty} قطعة*\n`;
+        });
+        msg += `------------------------\n`;
+        msg += `إجمالي الأصناف: ${items.length}\n`;
+        msg += `نرجو تأكيد التوفر والأسعار، ولكم جزيل الشكر! 🙏`;
+        openWhatsAppMessage(phone, msg);
+    }
+
+    function exportShortagesPDF() {
+        const el = document.getElementById('shortagesPdfArea');
+        if (!el) return;
+        el.classList.add('pdf-a4-compact');
+        const opt = {
+            margin: [8, 6, 8, 6],
+            filename: `AlEmbrator_Shortages_${new Date().toISOString().slice(0,10)}.pdf`,
+            image: { type: 'jpeg', quality: 0.96 },
+            html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+        };
+        html2pdf().set(opt).from(el).save().then(() => {
+            el.classList.remove('pdf-a4-compact');
+        });
+    }
+
+    // =========================================================================
+    // 7. إرسال التقارير نصاً عبر واتساب
+    // =========================================================================
+    function sendReportWhatsApp() {
+        const fD = document.getElementById('fromDate')?.value || '';
+        const tD = document.getElementById('toDate')?.value || '';
+        const branchTitle = currentBranch === 'services' ? 'الامبراطور لخدمات السيارات' : 'الامبراطور لاكسسوار السيارات';
+        const filtered = savedInvoices.filter(inv => {
+            const d = extractDateYYYYMMDD(inv.date);
+            if (fD && d < fD) return false;
+            if (tD && d > tD) return false;
+            return true;
+        });
+        let sell = 0, comm = 0, prof = 0;
+        filtered.forEach(inv => { sell += inv.totalEGP || 0; comm += inv.totalComm || 0; prof += inv.netProfit || 0; });
+        let exp = 0, rev = 0;
+        savedFinanceEntries.forEach(f => { if (f.type === 'Expense') exp += f.amount; else rev += f.amount; });
+
+        let msg = `📊 *تقرير ${branchTitle}*\n`;
+        msg += `الفترة: ${fD || 'البداية'} إلى ${tD || 'اليوم'}\n`;
+        msg += `عدد الفواتير: ${filtered.length}\n`;
+        msg += `------------------------\n`;
+        msg += `💰 إجمالي المبيعات: ${sell.toFixed(2)} ج.م\n`;
+        msg += `📦 إجمالي التكلفة: ${comm.toFixed(2)} ج.م\n`;
+        msg += `➕ إيرادات إضافية: ${rev.toFixed(2)} ج.م\n`;
+        msg += `➖ المصروفات: ${exp.toFixed(2)} ج.م\n`;
+        msg += `✅ صافي الأرباح: ${(prof + rev - exp).toFixed(2)} ج.م\n`;
+        msg += `------------------------\n`;
+        msg += `تم الإرسال بتاريخ: ${formatDateLocal(new Date())}`;
+
+        const targetPhone = prompt('أدخل رقم واتساب المستلم (أو اتركه فارغاً لاختيار جهة الاتصال من واتساب):', '');
+        if (targetPhone === null) return;
+        openWhatsAppMessage(targetPhone, msg);
+    }
+
+    // =========================================================================
+    // 8. إرسال رسالة تذكير واتساب للعميل لسداد المبلغ المستحق مع الشكر
+    // =========================================================================
+    function sendCreditWhatsApp(invId) {
+        const inv = idxInvoicesById.get(parseInt(invId));
+        if (!inv) return alert('⚠️ لم يتم العثور على الفاتورة!');
+        const paid = parseFloat(inv.paidAmount) || 0;
+        const due = Math.max(0, (parseFloat(inv.totalEGP) || 0) - paid);
+        let phone = (inv.customerPhone || '').trim();
+        if (!phone) {
+            phone = prompt(`أدخل رقم واتساب العميل (${inv.customerName || 'العميل'}):`, '');
+            if (!phone) return;
+        }
+        const branchTitle = currentBranch === 'services' ? 'الامبراطور لخدمات السيارات' : 'الامبراطور لاكسسوار السيارات';
+        let msg = `أهلاً بحضرتك يا أستاذ/ ${inv.customerName || 'عميلنا العزيز'} 🌸\n`;
+        msg += `نود تذكير سيادتكم بلطف بسداد المبلغ المستحق لحسابكم لدى *${branchTitle}*\n`;
+        msg += `📄 فاتورة رقم: #${inv.id}\n`;
+        msg += `📅 التاريخ: ${formatDateLocal(inv.date)}\n`;
+        msg += `💰 إجمالي الفاتورة: ${(parseFloat(inv.totalEGP) || 0).toFixed(2)} ج.م\n`;
+        if (paid > 0) msg += `✅ المسدد: ${paid.toFixed(2)} ج.م\n`;
+        msg += `⚠️ *المبلغ المتبقي المستحق: ${due.toFixed(2)} ج.م*\n\n`;
+        msg += `شاكرين لحضرتك جداً حسن التعامل والالتزام الدائم، ونتشرف بخدمتكم دائماً! 🙏`;
+        openWhatsAppMessage(phone, msg);
     }
 </script>
 </body>
