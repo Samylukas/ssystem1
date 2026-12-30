@@ -242,3 +242,62 @@ tbody tr:hover { background: #f0f9ff; }
     .login-actions { flex-direction: column; }
     .action-btn-group { flex-wrap: wrap; }
 }
+
+
+/* تنسيق تقارير PDF مقاس A4 احترافي ومضغوط (30 - 50 سجل في الصفحة) */
+.pdf-a4-compact {
+    width: 196mm !important;
+    max-width: 196mm !important;
+    padding: 4mm !important;
+    margin: 0 auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+}
+.pdf-a4-compact .totals-box {
+    padding: 4px 6px !important;
+    margin-bottom: 6px !important;
+    margin-top: 0 !important;
+    border: 1px solid #94a3b8 !important;
+}
+.pdf-a4-compact .totals-grid {
+    gap: 4px !important;
+    font-size: 7.5pt !important;
+}
+.pdf-a4-compact .total-item {
+    padding: 3px 4px !important;
+}
+.pdf-a4-compact .total-item span {
+    font-size: 8.5pt !important;
+    margin-top: 1px !important;
+}
+.pdf-a4-compact .table-responsive {
+    border: 1px solid #64748b !important;
+    border-radius: 2px !important;
+    overflow: visible !important;
+}
+.pdf-a4-compact table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    table-layout: fixed !important;
+    font-size: 6.5pt !important;
+    line-height: 1.15 !important;
+}
+.pdf-a4-compact th,
+.pdf-a4-compact td {
+    padding: 2px 3px !important;
+    border: 0.5px solid #94a3b8 !important;
+    word-break: break-word !important;
+    white-space: normal !important;
+}
+.pdf-a4-compact th {
+    background: #1e3a8a !important;
+    color: #ffffff !important;
+    font-size: 6.8pt !important;
+}
+.pdf-a4-compact tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+}
+.pdf-a4-compact .no-pdf {
+    display: none !important;
+}
