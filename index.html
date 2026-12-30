@@ -270,7 +270,7 @@
                 <div class="field-box">
                     <label>الباركود:</label>
                     <div style="display:flex; gap:6px;">
-                        <input type="text" id="newProdBarcode" placeholder="يولّد تلقائياً إذا ترك فارغاً" style="flex:1;">
+                        <input type="text" id="newProdBarcode" placeholder="امسح الباركود بالكاميرا أو اكتب يدوياً (اختياري)" style="flex:1;">
                         <button class="btn btn-purple" style="width:auto; margin-top:0; white-space:nowrap;" onclick="toggleCameraScanner('addNew')">📷 مسح</button>
                     </div>
                 </div>
@@ -446,6 +446,10 @@
             <thead><tr><th>#</th><th>اسم المستخدم</th><th>المستوى</th><th>إجراء</th></tr></thead>
             <tbody id="usersListTableBody"></tbody>
         </table></div>
+        <div class="card" style="margin-top:14px; text-align:center; background:#f8fafc;">
+            <div class="section-title" style="border-bottom-color:#64748b;">💾 النسخ الاحتياطي المحلي (Backup)</div>
+            <button class="btn btn-dark" style="width:auto; margin:4px;" onclick="exportLocalBackupJSON()">تحميل نسخة احتياطية كاملة (JSON) ⬇️</button>
+        </div>
     </div>
 
     <div class="footer-signature">مجموعة الامبراطور - Systems C01 - 2026</div>
@@ -910,7 +914,11 @@
     function calculateItemTotal() { document.getElementById('itemTotalCalc').value = ((parseInt(document.getElementById('sellQty').value)||1) * (parseFloat(document.getElementById('actualSellPrice').value)||0)).toFixed(2); }
     function addToInvoice() {
         if (!selectedProd) return;
-        const qty = parseInt(document.getElementById('sellQty').value)||1; if (qty > selectedProd.q) return alert('⚠️ الكمية غير متوفرة!');
+        const qty = parseInt(document.getElementById('sellQty').value) || 1;
+        const alreadyInCart = invoiceItems.filter(it => (it.name || '').trim().toLowerCase() === (selectedProd.n || '').trim().toLowerCase()).reduce((s, it) => s + (parseInt(it.qty) || 0), 0);
+        if (qty + alreadyInCart > selectedProd.q) {
+            return alert(`⚠️ الكمية المطلوبة (${qty + alreadyInCart}) أكبر من المتاح بالمخزون (${selectedProd.q})! تم إضافة ${alreadyInCart} مسبقاً في هذه الفاتورة.`);
+        }
         const sp = parseFloat(document.getElementById('actualSellPrice').value)||0, total = qty * sp, cT = (selectedProd.p||0) * qty;
         invoiceItems.push({ name: selectedProd.n, category: selectedProd.category||'عام', qty, commUnitPrice: selectedProd.p||0, sellUnitPrice: sp, commTotal: cT, sellTotal: total, netProfit: total - cT, seller: currentUser ? currentUser.username : 'عام' });
         document.getElementById('productCard').style.display = 'none'; document.getElementById('searchInput').value = ''; renderInvoice();
@@ -938,13 +946,19 @@
         const discP = parseFloat(document.getElementById('invoiceDiscountPercent').value)||0, finalSell = totalSellRaw - (totalSellRaw * discP / 100);
         const inv = { id: activeInvoiceId, date: formatDateLocal(document.getElementById('invoiceDate').value || new Date()), items: JSON.parse(JSON.stringify(invoiceItems)), itemsText: texts.join(' | '), totalComm, totalEGP: finalSell, netProfit: finalSell - totalComm, paymentType: pType, customerName: cName, customerPhone: cPhone, discountPercent: discP, paidAmount: pType === 'cash' ? finalSell : 0 };
 
-        // تحديث الكاش المحلي فوراً للعمل بدون انقطاع
+        // تحديث الكاش المحلي فوراً (مع إرجاع كميات الفاتورة القديمة أولاً عند التعديل)
         const exIdx = savedInvoices.findIndex(x => x.id === inv.id);
+        if (exIdx > -1 && currentBranch === 'accessories' && Array.isArray(savedInvoices[exIdx].items)) {
+            savedInvoices[exIdx].items.forEach(oldIt => {
+                const pIdx = idxProductsByName.get((oldIt.name || '').trim().toLowerCase());
+                if (pIdx !== undefined && products[pIdx]) products[pIdx].q = (parseInt(products[pIdx].q) || 0) + (parseInt(oldIt.qty) || 0);
+            });
+        }
         if (exIdx > -1) savedInvoices[exIdx] = inv; else savedInvoices.push(inv);
         if (currentBranch === 'accessories') {
             inv.items.forEach(it => {
-                const pIdx = idxProductsByName.get((it.name||'').trim().toLowerCase());
-                if (pIdx !== undefined && products[pIdx]) products[pIdx].q = Math.max(0, products[pIdx].q - (parseInt(it.qty)||0));
+                const pIdx = idxProductsByName.get((it.name || '').trim().toLowerCase());
+                if (pIdx !== undefined && products[pIdx]) products[pIdx].q = Math.max(0, (parseInt(products[pIdx].q) || 0) - (parseInt(it.qty) || 0));
             });
         }
         invoiceCounter = Math.max(invoiceCounter, inv.id + 1);
@@ -970,11 +984,34 @@
         const p = idx !== undefined ? products[idx] : null; if (!p) return;
         document.getElementById('editProdOldName').value = p.n; document.getElementById('newProdName').value = p.n; document.getElementById('newProdCategory').value = p.category||''; document.getElementById('newProdSize').value = p.size||''; document.getElementById('newProdPurpose').value = p.purpose||''; document.getElementById('newProdPrice').value = p.p||0; document.getElementById('newProdSellPrice').value = p.sp||0; document.getElementById('newProdQty').value = p.q||0; document.getElementById('qtyFieldLabel').textContent = 'الكمية الإجمالية:'; document.getElementById('newProdPartner1').value = p.p1||''; document.getElementById('newProdPartner2').value = p.p2||''; document.getElementById('newProdSupplier').value = p.supplier||''; document.getElementById('newProdBarcode').value = p.barcode||''; document.getElementById('addStockTitle').textContent = `✏️ تعديل الصنف: ${p.n}`; showTab('addStockTab');
     }
-    function resetProductForm() { document.getElementById('editProdOldName').value = ''; document.getElementById('newProdName').value = ''; document.getElementById('newProdQty').value = '10'; document.getElementById('addStockTitle').textContent = '➕ إضافة / توريد قطعة غيار أو إكسسوار'; }
+    function resetProductForm() {
+        document.getElementById('editProdOldName').value = '';
+        document.getElementById('newProdName').value = '';
+        document.getElementById('newProdCategory').value = '';
+        document.getElementById('newProdSize').value = '';
+        document.getElementById('newProdPurpose').value = '';
+        document.getElementById('newProdPrice').value = '';
+        document.getElementById('newProdSellPrice').value = '';
+        document.getElementById('newProdQty').value = '10';
+        document.getElementById('qtyFieldLabel').textContent = 'الكمية الافتتاحية:';
+        document.getElementById('newProdPartner1').value = '';
+        document.getElementById('newProdPartner2').value = '';
+        document.getElementById('newProdSupplier').value = '';
+        document.getElementById('newProdBarcode').value = '';
+        document.getElementById('addStockTitle').textContent = '🆕 ثانياً: إضافة صنف جديد للمخزون';
+    }
     async function addNewProductToSystem(btn) {
-        const oldName = document.getElementById('editProdOldName').value.trim(), n = document.getElementById('newProdName').value.trim(); if (!n) return alert('أدخل اسم القطعة!');
+        const oldName = document.getElementById('editProdOldName').value.trim(), n = document.getElementById('newProdName').value.trim();
+        if (!n) return alert('أدخل اسم القطعة!');
+        const bcVal = document.getElementById('newProdBarcode').value.trim();
+        if (bcVal) {
+            const dupIdx = idxProductsByBarcode.get(bcVal.toLowerCase());
+            if (dupIdx !== undefined && products[dupIdx] && products[dupIdx].n.toLowerCase() !== (oldName || n).toLowerCase()) {
+                return alert(`⚠️ الباركود (${bcVal}) مسجل بالفعل للصنف (${products[dupIdx].n})! يرجى مسح باركود مختلف.`);
+            }
+        }
         setBtnLoading(btn, true);
-        let barcode = document.getElementById('newProdBarcode').value.trim() || ('26' + Math.floor(1000 + Math.random()*9000));
+        let barcode = document.getElementById('newProdBarcode').value.trim();
         const inputQty = parseInt(document.getElementById('newProdQty').value)||0;
         const exIdx = idxProductsByName.get(n.toLowerCase()), ex = exIdx !== undefined ? products[exIdx] : null;
         const obj = { oldName: oldName||undefined, n, category: document.getElementById('newProdCategory').value.trim()||'عام', size: document.getElementById('newProdSize').value.trim(), purpose: document.getElementById('newProdPurpose').value.trim(), p: parseFloat(document.getElementById('newProdPrice').value)||0, sp: parseFloat(document.getElementById('newProdSellPrice').value)||0, q: oldName ? inputQty : ((ex?ex.q:0)+inputQty), p1: document.getElementById('newProdPartner1').value.trim(), p2: document.getElementById('newProdPartner2').value.trim(), supplier: document.getElementById('newProdSupplier').value.trim(), barcode };
@@ -1003,7 +1040,39 @@
 
     function openPayCreditModal() { const sel = document.getElementById('payCreditCustomerSelect'); sel.innerHTML = ''; let m = new Map(); savedInvoices.forEach(inv => { if (inv.paymentType==='credit'&&inv.customerName) { const d = (inv.totalEGP||0)-(inv.paidAmount||0); if (d>0) m.set(inv.customerName,(m.get(inv.customerName)||0)+d); } }); if (!m.size) return alert('لا توجد مديونيات!'); m.forEach((d,c)=>sel.innerHTML+=`<option value="${c}" data-due="${d}">${c}</option>`); updateSelectedCustomerDueLabel(); document.getElementById('payCreditModal').style.display='flex'; }
     function updateSelectedCustomerDueLabel() { const o = document.getElementById('payCreditCustomerSelect').selectedOptions[0]; if (o) document.getElementById('selectedCustDueVal').textContent = `المتبقي عليه: ${parseFloat(o.dataset.due).toFixed(2)} ج.م`; }
-    async function submitCreditPayment() { const c = document.getElementById('payCreditCustomerSelect').value, amt = parseFloat(document.getElementById('payCreditAmountInput').value)||0; if (amt<=0) return alert('أدخل مبلغاً صحيحاً!'); const btn = document.getElementById('btnPayCredit'); setBtnLoading(btn, true); await apiPost('payCredit', { customerName: c, amount: amt }); setBtnLoading(btn, false); document.getElementById('payCreditModal').style.display='none'; await fetchBranchData(); renderCreditReport(); }
+    async function submitCreditPayment() {
+        const c = document.getElementById('payCreditCustomerSelect').value;
+        const amt = parseFloat(document.getElementById('payCreditAmountInput').value) || 0;
+        if (amt <= 0) return alert('أدخل مبلغاً صحيحاً!');
+        const btn = document.getElementById('btnPayCredit');
+        setBtnLoading(btn, true);
+        // تحديث الكاش المحلي فوراً للآجل (يعمل أوفلاين وأونلاين)
+        let rem = amt;
+        savedInvoices.forEach(inv => {
+            if (inv.paymentType === 'credit' && (inv.customerName || '').trim().toLowerCase() === c.trim().toLowerCase() && rem > 0) {
+                const paid = parseFloat(inv.paidAmount) || 0;
+                const due = (parseFloat(inv.totalEGP) || 0) - paid;
+                if (due > 0) {
+                    const add = Math.min(due, rem);
+                    inv.paidAmount = paid + add;
+                    rem -= add;
+                }
+            }
+        });
+        rebuildIndexes();
+        saveLocalCache();
+        const res = await apiPost('payCredit', { customerName: c, amount: amt });
+        setBtnLoading(btn, false);
+        document.getElementById('payCreditModal').style.display = 'none';
+        if (res.offline) {
+            renderCreditReport();
+            alert(`📥 تم تسجيل تحصيل (${amt.toFixed(2)} ج.م) من (${c}) محلياً أوفلاين وسيُزامن تلقائياً.`);
+        } else {
+            await fetchBranchData();
+            renderCreditReport();
+            alert(`✅ تم تسجيل تحصيل (${amt.toFixed(2)} ج.م) من (${c}) بنجاح!`);
+        }
+    }
     function renderCreditReport() {
         const q = (document.getElementById('creditSearchCustomer').value||'').toLowerCase(), tbody = document.getElementById('creditTableBody'); let total = 0;
         const rows = savedInvoices.filter(i => i.paymentType==='credit' && (!q || (i.customerName||'').toLowerCase().includes(q))).map((inv, idx) => { const paid = inv.paidAmount||0, due = Math.max(0,(inv.totalEGP||0)-paid); total += due; return `<tr><td>${due>0?'🔴':'🟢'}</td><td>${idx+1}</td><td>${inv.customerName}</td><td>${inv.customerPhone}</td><td>#${inv.id}</td><td>${formatDateLocal(inv.date)}</td><td>${inv.totalEGP.toFixed(2)}</td><td>${paid.toFixed(2)}</td><td>${due.toFixed(2)}</td><td><div class="action-btn-group"><button class="btn" style="background:#16a34a;" onclick="sendCreditWhatsApp(${inv.id})">تذكير واتساب 💬</button><button class="btn btn-blue" onclick="loadInvoiceForEdit(${inv.id})">تعديل</button><button class="btn btn-red" onclick="deleteInvoice(${inv.id})">حذف</button></div></td></tr>`; });
@@ -1067,7 +1136,14 @@
             return `<tr><td>${idx+1}</td><td>#${inv.id}</td><td>${inv.paymentType==='credit'?'آجل: '+(inv.customerName||'عميل'):'نقدي'}</td><td>${formatDateLocal(inv.date)}</td><td style="text-align:right;">${inv.itemsText}</td><td>${c.toFixed(2)}</td><td>${s.toFixed(2)}</td><td>${p.toFixed(2)}</td><td class="no-pdf"><div class="action-btn-group"><button class="btn btn-purple" onclick="printSingleReceipt(${inv.id})">طباعة</button><button class="btn btn-blue" onclick="loadInvoiceForEdit(${inv.id})">تعديل</button><button class="btn btn-red" onclick="deleteInvoice(${inv.id})">حذف</button></div></td></tr>`;
         });
         document.getElementById('savedInvoicesBody').innerHTML = rows.join('') || '<tr><td colspan="9">لا توجد فواتير</td></tr>';
-        let exp = 0, rev = 0; savedFinanceEntries.forEach(f => { if (f.type==='Expense') exp+=f.amount; else rev+=f.amount; });
+        let exp = 0, rev = 0;
+        savedFinanceEntries.forEach(f => {
+            const fd = extractDateYYYYMMDD(f.date);
+            if (fD && fd && fd < fD) return;
+            if (tD && fd && fd > tD) return;
+            if (f.type === 'Expense') exp += (parseFloat(f.amount) || 0);
+            else rev += (parseFloat(f.amount) || 0);
+        });
         const cashEl = document.getElementById('repTotalCash');
         const credEl = document.getElementById('repTotalCredit');
         if (cashEl) cashEl.textContent = totalCash.toFixed(2) + ' ج.م';
@@ -1373,7 +1449,13 @@
         let sell = 0, comm = 0, prof = 0;
         filtered.forEach(inv => { sell += inv.totalEGP || 0; comm += inv.totalComm || 0; prof += inv.netProfit || 0; });
         let exp = 0, rev = 0;
-        savedFinanceEntries.forEach(f => { if (f.type === 'Expense') exp += f.amount; else rev += f.amount; });
+        savedFinanceEntries.forEach(f => {
+            const fd = extractDateYYYYMMDD(f.date);
+            if (fD && fd && fd < fD) return;
+            if (tD && fd && fd > tD) return;
+            if (f.type === 'Expense') exp += (parseFloat(f.amount) || 0);
+            else rev += (parseFloat(f.amount) || 0);
+        });
 
         let msg = `📊 *تقرير ${branchTitle}*\n`;
         msg += `الفترة: ${fD || 'البداية'} إلى ${tD || 'اليوم'}\n`;
@@ -1416,6 +1498,25 @@
         msg += `شاكرين لحضرتك جداً حسن التعامل والالتزام الدائم، ونتشرف بخدمتكم دائماً! 🙏`;
         openWhatsAppMessage(phone, msg);
     }
+
+    // =========================================================================
+    // 9. تصدير نسخة احتياطية محلية كاملة (JSON Backup)
+    // =========================================================================
+    function exportLocalBackupJSON() {
+        const data = {
+            branch: currentBranch,
+            exportedAt: formatDateLocal(new Date()),
+            products, services, suppliers,
+            invoices: savedInvoices,
+            finance: savedFinanceEntries
+        };
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `AlEmbrator_Backup_${currentBranch}_${new Date().toISOString().slice(0,10)}.json`;
+        a.click();
+    }
+
 </script>
 </body>
 </html>
