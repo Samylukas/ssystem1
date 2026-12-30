@@ -1598,27 +1598,61 @@
         setTimeout(() => document.getElementById('returnInvIdInput').focus(), 100);
     }
 
+    function getAlreadyReturnedQty(invId, itemName) {
+        let returned = 0;
+        const targetName = (itemName || '').trim().toLowerCase();
+        (savedReturns || []).forEach(r => {
+            if (parseInt(r.invoiceId) === parseInt(invId) && Array.isArray(r.items)) {
+                r.items.forEach(it => {
+                    if ((it.name || '').trim().toLowerCase() === targetName) {
+                        returned += (parseInt(it.qty) || 0);
+                    }
+                });
+            }
+        });
+        return returned;
+    }
+
     function lookupInvoiceForReturn() {
         const idVal = parseInt(document.getElementById('returnInvIdInput').value);
         if (!idVal) return alert('⚠️ أدخل رقم الفاتورة أولاً!');
         const inv = idxInvoicesById.get(idVal);
         if (!inv) return alert(`⚠️ لم يتم العثور على الفاتورة رقم #${idVal}!`);
+
+        const items = Array.isArray(inv.items) ? inv.items : [];
+        const remainingItems = items.map((it, idx) => {
+            const alreadyRet = getAlreadyReturnedQty(inv.id, it.name);
+            const remQty = Math.max(0, (parseInt(it.qty) || 0) - alreadyRet);
+            return { ...it, origIdx: idx, alreadyRet, remQty };
+        });
+
+        const totalRem = remainingItems.reduce((sum, x) => sum + x.remQty, 0);
+        if (totalRem === 0) {
+            currentReturnInv = null;
+            document.getElementById('returnInvInfo').style.display = 'none';
+            return alert(`⚠️ الفاتورة رقم #${idVal} تم إرجاعها بالكامل مسبقاً ولا يمكن إرجاعها مرة أخرى!`);
+        }
+
         currentReturnInv = inv;
         document.getElementById('retInvIdLabel').textContent = `#${inv.id}`;
         document.getElementById('retInvDateLabel').textContent = formatDateLocal(inv.date);
         document.getElementById('retInvCustLabel').textContent = inv.customerName || 'نقدي';
         document.getElementById('retInvPayLabel').textContent = inv.paymentType === 'credit' ? 'آجل' : 'نقدي';
+
         const tbody = document.getElementById('returnItemsBody');
-        const items = Array.isArray(inv.items) ? inv.items : [];
-        tbody.innerHTML = items.map((it, idx) => `
-            <tr>
-                <td><input type="checkbox" class="ret-chk" checked data-idx="${idx}" onchange="calcReturnTotal()"></td>
-                <td>${it.name}</td>
-                <td>${it.qty}</td>
-                <td><input type="number" class="ret-qty" data-idx="${idx}" value="${it.qty}" min="1" max="${it.qty}" style="width:60px; text-align:center; padding:3px; border:1px solid #94a3b8; border-radius:6px;" oninput="calcReturnTotal()"></td>
-                <td>${(parseFloat(it.sellUnitPrice) || 0).toFixed(2)}</td>
-            </tr>
-        `).join('');
+        tbody.innerHTML = remainingItems.map(it => {
+            const disabled = it.remQty === 0 ? 'disabled' : '';
+            const checked = it.remQty > 0 ? 'checked' : '';
+            return `
+                <tr style="${it.remQty === 0 ? 'opacity:0.5; background:#f1f5f9;' : ''}">
+                    <td><input type="checkbox" class="ret-chk" ${checked} ${disabled} data-idx="${it.origIdx}" data-max="${it.remQty}" onchange="calcReturnTotal()"></td>
+                    <td>${it.name} ${it.alreadyRet > 0 ? `<br><small style="color:#dc2626;">(مُرجع سابقاً: ${it.alreadyRet})</small>` : ''}</td>
+                    <td>${it.qty} (متبقي: ${it.remQty})</td>
+                    <td><input type="number" class="ret-qty" data-idx="${it.origIdx}" data-max="${it.remQty}" value="${it.remQty}" min="${it.remQty > 0 ? 1 : 0}" max="${it.remQty}" ${disabled} style="width:60px; text-align:center; padding:3px; border:1px solid #94a3b8; border-radius:6px;" oninput="calcReturnTotal()"></td>
+                    <td>${(parseFloat(it.sellUnitPrice) || 0).toFixed(2)}</td>
+                </tr>
+            `;
+        }).join('');
         document.getElementById('returnInvInfo').style.display = 'block';
         calcReturnTotal();
     }
@@ -1629,10 +1663,11 @@
         document.querySelectorAll('#returnItemsBody tr').forEach(tr => {
             const chk = tr.querySelector('.ret-chk');
             const qtyEl = tr.querySelector('.ret-qty');
-            if (chk && chk.checked) {
+            if (chk && chk.checked && !chk.disabled) {
                 const it = currentReturnInv.items[parseInt(chk.dataset.idx)];
+                const maxAllowed = parseInt(chk.dataset.max) || 0;
                 let q = parseInt(qtyEl.value) || 0;
-                if (q > it.qty) { q = it.qty; qtyEl.value = q; }
+                if (q > maxAllowed) { q = maxAllowed; qtyEl.value = q; }
                 if (q < 1) { q = 1; qtyEl.value = 1; }
                 total += q * (parseFloat(it.sellUnitPrice) || 0);
             }
@@ -1647,9 +1682,11 @@
         document.querySelectorAll('#returnItemsBody tr').forEach(tr => {
             const chk = tr.querySelector('.ret-chk');
             const qtyEl = tr.querySelector('.ret-qty');
-            if (chk && chk.checked) {
+            if (chk && chk.checked && !chk.disabled) {
+                const maxAllowed = parseInt(chk.dataset.max) || 0;
+                if (maxAllowed <= 0) return;
                 const it = currentReturnInv.items[parseInt(chk.dataset.idx)];
-                const q = Math.min(it.qty, Math.max(1, parseInt(qtyEl.value) || 1));
+                const q = Math.min(maxAllowed, Math.max(1, parseInt(qtyEl.value) || 1));
                 const price = parseFloat(it.sellUnitPrice) || 0;
                 const costU = parseFloat(it.commUnitPrice) || 0;
                 returnedItems.push({ name: it.name, qty: q, sellUnitPrice: price, commUnitPrice: costU, total: q * price });
