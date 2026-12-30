@@ -74,6 +74,38 @@
     </div>
 </div>
 
+
+<div id="returnModal" class="login-overlay" style="display:none; z-index:999999;">
+    <div class="login-card" style="max-width:520px; width:95%; text-align:right; max-height:90vh; overflow-y:auto;">
+        <h3 style="color:#7c3aed; margin-bottom:10px; text-align:center;">↩️ تسجيل مرتجع برقم الفاتورة</h3>
+        <div style="display:flex; gap:6px; margin-bottom:10px;">
+            <input type="number" id="returnInvIdInput" class="modern-input" style="flex:1;" placeholder="أدخل رقم الفاتورة (مثال: 1001)" onkeypress="if(event.key==='Enter') lookupInvoiceForReturn()">
+            <button class="btn btn-blue" style="width:auto; margin:0;" onclick="lookupInvoiceForReturn()">بحث 🔍</button>
+        </div>
+        <div id="returnInvInfo" style="display:none;">
+            <div class="card" style="background:#f8fafc; padding:8px; margin-bottom:8px; font-size:0.82rem;">
+                <div>الفاتورة: <strong id="retInvIdLabel">-</strong> | التاريخ: <span id="retInvDateLabel">-</span></div>
+                <div>العميل: <span id="retInvCustLabel">-</span> | الدفع: <span id="retInvPayLabel">-</span></div>
+            </div>
+            <div class="table-responsive" style="margin-bottom:8px;"><table>
+                <thead><tr><th>اختيار</th><th>الصنف</th><th>المباع</th><th>الكمية المرتجعة</th><th>سعر الوحدة</th></tr></thead>
+                <tbody id="returnItemsBody"></tbody>
+            </table></div>
+            <div class="modern-field">
+                <label>سبب المرتجع (اختياري):</label>
+                <input type="text" id="returnReasonInput" class="modern-input" placeholder="مثال: عيب صناعة / تغيير رأي العميل">
+            </div>
+            <div style="font-weight:800; color:#dc2626; text-align:center; margin-bottom:10px;">
+                إجمالي المبلغ المسترد: <span id="returnTotalRefundVal">0.00</span> ج.م
+            </div>
+        </div>
+        <div class="login-actions">
+            <button class="btn-modern btn-modern-primary" id="btnConfirmReturn" style="background:#7c3aed;" onclick="submitReturn(this)">تأكيد المرتجع ↩️</button>
+            <button class="btn-modern btn-modern-secondary" onclick="document.getElementById('returnModal').style.display='none'">إغلاق ❌</button>
+        </div>
+    </div>
+</div>
+
 <div id="supplierModal" class="login-overlay" style="display:none; z-index:999999;">
     <div class="login-card" style="text-align:right;">
         <h3 style="color:#1e3c72; margin-bottom:10px; text-align:center;" id="supplierModalTitle">🚚 إضافة / تعديل مورد</h3>
@@ -131,6 +163,7 @@
             <button class="btn btn-blue" style="width:auto; margin:0;" onclick="fetchBranchData()">تحديث أونلاين 🔄</button>
             <button class="btn btn-orange" style="width:auto; margin:0;" onclick="prepareNewInvoice()">فاتورة جديدة ➕</button>
             <button class="btn btn-red" style="width:auto; margin:0;" onclick="clearCurrentInvoice()">تفريغ 🧹</button>
+            <button class="btn btn-purple" style="width:auto; margin:0;" onclick="openReturnModal()">مرتجع برقم الفاتورة ↩️</button>
         </div>
 
         <div class="info-row" style="background:#eff6ff; padding:10px; border-radius:10px; align-items:center; border:1px solid #bfdbfe;">
@@ -420,10 +453,19 @@
                     <div class="total-item">إجمالي النقدي (كاش) <span id="repTotalCash" style="color:#16a34a;">0.00 ج.م</span></div>
                     <div class="total-item">إجمالي الآجل <span id="repTotalCredit" style="color:#ea580c;">0.00 ج.م</span></div>
                     <div class="total-item">إجمالي المبيعات <span id="repTotalSell" style="color:#1e3a8a;">0.00 ج.م</span></div>
+                    <div class="total-item">إجمالي المرتجعات <span id="repTotalReturns" style="color:#dc2626;">0.00 ج.م</span></div>
                     <div class="total-item">إجمالي التكلفة <span id="repTotalComm">0.00 ج.م</span></div>
                     <div class="total-item">صافي الأرباح <span id="repNetProfit" style="color:#7c3aed;">0.00 ج.م</span></div>
                 </div>
             </div>
+            <div id="returnsReportSection" style="margin-top:16px;">
+                <div class="section-title" style="color:#7c3aed; border-bottom-color:#7c3aed;">↩️ سجل وحصر المرتجعات خلال الفترة (للمراجعة)</div>
+                <div class="table-responsive"><table>
+                    <thead><tr><th>#</th><th>رقم المرتجع</th><th>رقم الفاتورة</th><th>التاريخ</th><th>الأصناف المرتجعة</th><th>المبلغ المسترد</th><th>السبب</th><th>المستخدم</th></tr></thead>
+                    <tbody id="returnsReportBody"><tr><td colspan="8">لا توجد مرتجعات مسجلة في هذه الفترة</td></tr></tbody>
+                </table></div>
+            </div>
+
         </div>
     </div>
 
@@ -458,7 +500,7 @@
 <script>
     const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzpa74oppoctXjeM3ermtuZ5vF8LKoSkvijmXcAjkq9NpI_eCgQ5WV3xfL0u8NEEUFzMA/exec";
 
-    let currentBranch = null, currentUser = null, branchUsers = [], products = [], services = [], suppliers = [], invoiceItems = [], savedInvoices = [], savedFinanceEntries = [];
+    let currentBranch = null, currentUser = null, branchUsers = [], products = [], services = [], suppliers = [], invoiceItems = [], savedInvoices = [], savedFinanceEntries = [], savedReturns = [];
     let invoiceCounter = 1001, activeInvoiceId = 1001, currentNavIndex = -1, selectedProd = null, editingFinanceId = null, scanners = { sales: null, restock: null, addNew: null, stockFilter: null }, activeScannerKey = null;
 
     // =========================================================================
@@ -508,6 +550,7 @@
             localStorage.setItem(cacheKey('suppliers'), JSON.stringify(suppliers));
             localStorage.setItem(cacheKey('invoices'), JSON.stringify(savedInvoices));
             localStorage.setItem(cacheKey('finance'), JSON.stringify(savedFinanceEntries));
+            localStorage.setItem(cacheKey('returns'), JSON.stringify(savedReturns));
             localStorage.setItem(cacheKey('nextInvId'), String(invoiceCounter));
             localStorage.setItem(cacheKey('lastCacheAt'), new Date().toISOString());
         } catch (e) { console.warn('Cache write error:', e); }
@@ -522,6 +565,7 @@
             const sup = localStorage.getItem(cacheKey('suppliers'));
             const inv = localStorage.getItem(cacheKey('invoices'));
             const fin = localStorage.getItem(cacheKey('finance'));
+            const ret = localStorage.getItem(cacheKey('returns'));
             const nxt = localStorage.getItem(cacheKey('nextInvId'));
             if (u) branchUsers = JSON.parse(u);
             if (p) products = JSON.parse(p);
@@ -529,6 +573,7 @@
             if (sup) suppliers = JSON.parse(sup);
             if (inv) savedInvoices = JSON.parse(inv);
             if (fin) savedFinanceEntries = JSON.parse(fin);
+            if (ret) savedReturns = JSON.parse(ret);
             if (nxt) invoiceCounter = parseInt(nxt) || 1001;
             rebuildIndexes();
             return !!(p || s || inv);
@@ -809,6 +854,7 @@
             if (res.suppliers) suppliers = res.suppliers;
             if (res.invoices) savedInvoices = res.invoices.sort((a,b) => a.id - b.id);
             if (res.finance) savedFinanceEntries = res.finance;
+            if (res.returns) savedReturns = res.returns;
             if (res.nextInvoiceId) invoiceCounter = res.nextInvoiceId;
             rebuildIndexes();
             saveLocalCache();
@@ -1148,9 +1194,27 @@
         const credEl = document.getElementById('repTotalCredit');
         if (cashEl) cashEl.textContent = totalCash.toFixed(2) + ' ج.م';
         if (credEl) credEl.textContent = totalCredit.toFixed(2) + ' ج.م';
+        // حصر المرتجعات خلال نفس الفترة
+        let totalRet = 0, retProfitLoss = 0;
+        const retRows = (savedReturns || []).filter(r => {
+            const rd = extractDateYYYYMMDD(r.date);
+            if (fD && rd && rd < fD) return false;
+            if (tD && rd && rd > tD) return false;
+            return true;
+        }).map((r, idx) => {
+            const amt = parseFloat(r.totalRefund) || 0;
+            const costR = parseFloat(r.totalCost) || 0;
+            totalRet += amt;
+            retProfitLoss += (amt - costR);
+            return `<tr><td>${idx+1}</td><td>#${r.id}</td><td>#${r.invoiceId}</td><td>${formatDateLocal(r.date)}</td><td style="text-align:right;">${r.itemsText || '-'}</td><td style="color:#dc2626; font-weight:800;">${amt.toFixed(2)}</td><td>${r.reason || '-'}</td><td>${r.user || '-'}</td></tr>`;
+        });
+        const retBody = document.getElementById('returnsReportBody');
+        if (retBody) retBody.innerHTML = retRows.join('') || '<tr><td colspan="8">لا توجد مرتجعات مسجلة في هذه الفترة</td></tr>';
+        const retTotEl = document.getElementById('repTotalReturns');
+        if (retTotEl) retTotEl.textContent = totalRet.toFixed(2) + ' ج.م';
         document.getElementById('repTotalSell').textContent = sell.toFixed(2) + ' ج.م';
         document.getElementById('repTotalComm').textContent = comm.toFixed(2) + ' ج.م';
-        document.getElementById('repNetProfit').textContent = (prof + rev - exp).toFixed(2) + ' ج.م';
+        document.getElementById('repNetProfit').textContent = (prof - retProfitLoss + rev - exp).toFixed(2) + ' ج.م';
     }
 
     // =========================================================================
@@ -1515,6 +1579,121 @@
         a.href = URL.createObjectURL(blob);
         a.download = `AlEmbrator_Backup_${currentBranch}_${new Date().toISOString().slice(0,10)}.json`;
         a.click();
+    }
+
+
+    // =========================================================================
+    // 10. نظام المرتجعات برقم الفاتورة (متاح للبائع والمشرف والمالك مع حفظ السجل)
+    // =========================================================================
+    let currentReturnInv = null;
+
+    function openReturnModal() {
+        currentReturnInv = null;
+        document.getElementById('returnInvIdInput').value = '';
+        document.getElementById('returnReasonInput').value = '';
+        document.getElementById('returnInvInfo').style.display = 'none';
+        document.getElementById('returnItemsBody').innerHTML = '';
+        document.getElementById('returnTotalRefundVal').textContent = '0.00';
+        document.getElementById('returnModal').style.display = 'flex';
+        setTimeout(() => document.getElementById('returnInvIdInput').focus(), 100);
+    }
+
+    function lookupInvoiceForReturn() {
+        const idVal = parseInt(document.getElementById('returnInvIdInput').value);
+        if (!idVal) return alert('⚠️ أدخل رقم الفاتورة أولاً!');
+        const inv = idxInvoicesById.get(idVal);
+        if (!inv) return alert(`⚠️ لم يتم العثور على الفاتورة رقم #${idVal}!`);
+        currentReturnInv = inv;
+        document.getElementById('retInvIdLabel').textContent = `#${inv.id}`;
+        document.getElementById('retInvDateLabel').textContent = formatDateLocal(inv.date);
+        document.getElementById('retInvCustLabel').textContent = inv.customerName || 'نقدي';
+        document.getElementById('retInvPayLabel').textContent = inv.paymentType === 'credit' ? 'آجل' : 'نقدي';
+        const tbody = document.getElementById('returnItemsBody');
+        const items = Array.isArray(inv.items) ? inv.items : [];
+        tbody.innerHTML = items.map((it, idx) => `
+            <tr>
+                <td><input type="checkbox" class="ret-chk" checked data-idx="${idx}" onchange="calcReturnTotal()"></td>
+                <td>${it.name}</td>
+                <td>${it.qty}</td>
+                <td><input type="number" class="ret-qty" data-idx="${idx}" value="${it.qty}" min="1" max="${it.qty}" style="width:60px; text-align:center; padding:3px; border:1px solid #94a3b8; border-radius:6px;" oninput="calcReturnTotal()"></td>
+                <td>${(parseFloat(it.sellUnitPrice) || 0).toFixed(2)}</td>
+            </tr>
+        `).join('');
+        document.getElementById('returnInvInfo').style.display = 'block';
+        calcReturnTotal();
+    }
+
+    function calcReturnTotal() {
+        if (!currentReturnInv || !Array.isArray(currentReturnInv.items)) return;
+        let total = 0;
+        document.querySelectorAll('#returnItemsBody tr').forEach(tr => {
+            const chk = tr.querySelector('.ret-chk');
+            const qtyEl = tr.querySelector('.ret-qty');
+            if (chk && chk.checked) {
+                const it = currentReturnInv.items[parseInt(chk.dataset.idx)];
+                let q = parseInt(qtyEl.value) || 0;
+                if (q > it.qty) { q = it.qty; qtyEl.value = q; }
+                if (q < 1) { q = 1; qtyEl.value = 1; }
+                total += q * (parseFloat(it.sellUnitPrice) || 0);
+            }
+        });
+        document.getElementById('returnTotalRefundVal').textContent = total.toFixed(2);
+    }
+
+    async function submitReturn(btn) {
+        if (!currentReturnInv) return alert('⚠️ ابحث عن رقم الفاتورة أولاً!');
+        const returnedItems = [];
+        let totalRefund = 0, totalCost = 0;
+        document.querySelectorAll('#returnItemsBody tr').forEach(tr => {
+            const chk = tr.querySelector('.ret-chk');
+            const qtyEl = tr.querySelector('.ret-qty');
+            if (chk && chk.checked) {
+                const it = currentReturnInv.items[parseInt(chk.dataset.idx)];
+                const q = Math.min(it.qty, Math.max(1, parseInt(qtyEl.value) || 1));
+                const price = parseFloat(it.sellUnitPrice) || 0;
+                const costU = parseFloat(it.commUnitPrice) || 0;
+                returnedItems.push({ name: it.name, qty: q, sellUnitPrice: price, commUnitPrice: costU, total: q * price });
+                totalRefund += q * price;
+                totalCost += q * costU;
+            }
+        });
+        if (returnedItems.length === 0) return alert('⚠️ اختر صنفاً واحداً على الأقل للمرتجع!');
+
+        const retRecord = {
+            id: 'R' + Date.now().toString().slice(-6),
+            invoiceId: currentReturnInv.id,
+            date: formatDateLocal(new Date()),
+            items: returnedItems,
+            itemsText: returnedItems.map(i => `${i.name} (${i.qty}×${i.sellUnitPrice})`).join(' | '),
+            totalRefund: totalRefund,
+            totalCost: totalCost,
+            reason: document.getElementById('returnReasonInput').value.trim() || '-',
+            user: currentUser ? currentUser.username : 'عام'
+        };
+
+        // 1. حفظ سجل المرتجع محلياً (للمراجعة والتقارير بدون حذف الفاتورة الأصلية)
+        savedReturns.push(retRecord);
+
+        // 2. إرجاع الكميات المرتجعة إلى المخزون تلقائياً في قسم الإكسسوارات
+        if (currentBranch === 'accessories') {
+            returnedItems.forEach(it => {
+                const pIdx = idxProductsByName.get((it.name || '').trim().toLowerCase());
+                if (pIdx !== undefined && products[pIdx]) {
+                    products[pIdx].q = (parseInt(products[pIdx].q) || 0) + it.qty;
+                }
+            });
+        }
+        rebuildIndexes();
+        saveLocalCache();
+        updateLowStockAlert();
+        renderStockTable();
+
+        setBtnLoading(btn, true, 'جاري تسجيل المرتجع...');
+        const res = await apiPost('saveReturn', retRecord);
+        setBtnLoading(btn, false);
+        document.getElementById('returnModal').style.display = 'none';
+        if (res.offline) alert(`📥 تم تسجيل المرتجع #${retRecord.id} محلياً أوفلاين وإرجاع الكميات للمخزون، وسيُزامن تلقائياً.`);
+        else alert(`✅ تم تسجيل المرتجع #${retRecord.id} للفاتورة #${retRecord.invoiceId} بمبلغ (${totalRefund.toFixed(2)} ج.م) وإرجاع الكميات للمخزون!`);
     }
 
 </script>
